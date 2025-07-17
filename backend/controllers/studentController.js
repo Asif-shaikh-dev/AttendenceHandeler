@@ -1,0 +1,78 @@
+const bcrypt = require("bcryptjs");
+const jwt = require("jsonwebtoken");
+const AttendStudent = require("../models/AttendStudent");
+const AttendLog = require("../models/AttendLog");
+const AttendSession = require("../models/AttendSession");
+
+const JWT_SECRET = process.env.JWT_SECRET;
+
+// Register Student
+exports.registerStudent = async (req, res) => {
+  const { name, email, password, department, division, class: studentClass, rollNo } = req.body;
+  try {
+    const exists = await AttendStudent.findOne({
+      $or: [{ email }, { rollNo }]
+    });
+    if (exists) {
+      const reason = exists.email === email ? "Email" : "Roll No";
+      return res.status(400).json({ message: `${reason} already registered` });
+    }
+
+    const hashed = await bcrypt.hash(password, 10);
+    const student = new AttendStudent({ name, email, password: hashed, department, division, class: studentClass, rollNo });
+    await student.save();
+    res.status(201).json({ message: "Registered successfully" });
+  } catch (err) {
+    res.status(500).json({ message: "Server error" });
+  }
+};
+
+// Login Student
+exports.loginStudent = async (req, res) => {
+  const { email, password } = req.body;
+  try {
+    const student = await AttendStudent.findOne({ email });
+    if (!student) return res.status(400).json({ message: "Student not found" });
+
+    const match = await bcrypt.compare(password, student.password);
+    if (!match) return res.status(401).json({ message: "Invalid password" });
+
+    const token = jwt.sign({ id: student._id }, JWT_SECRET, { expiresIn: "1d" });
+    res.json({ token, student });
+  } catch (err) {
+    res.status(500).json({ message: "Server error" });
+  }
+};
+
+// Scan QR and Mark Attendance
+exports.scanQR = async (req, res) => {
+  const { studentId, qrData } = req.body; // qrData = { sessionId, division, date }
+
+  try {
+    const student = await AttendStudent.findById(studentId);
+    if (!student) return res.status(404).json({ message: "Student not found" });
+
+    // Check division match
+    if (student.division !== qrData.division) {
+      return res.status(400).json({ message: "Division mismatch" });
+    }
+
+    // Check cooldown (30 mins)
+    const now = new Date();
+    if (student.lastScanAt && now - new Date(student.lastScanAt) < 30 * 60 * 1000) {
+      return res.status(403).json({ message: "Scan blocked: wait 30 minutes" });
+    }
+
+    // Create attendance log
+    const log = new AttendLog({ studentId, sessionId: qrData.sessionId });
+    await log.save();
+
+    // Update last scan time
+    student.lastScanAt = now;
+    await student.save();
+
+    res.json({ message: "Attendance marked successfully" });
+  } catch (err) {
+    res.status(500).json({ message: "Server error" });
+  }
+};
