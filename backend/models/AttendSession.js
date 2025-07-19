@@ -6,6 +6,7 @@ const sessionSchema = new mongoose.Schema({
   subject: String,
   date: String,
   qrHash: String,
+  year:String
 });
 
 module.exports = mongoose.model("AttendSession", sessionSchema);

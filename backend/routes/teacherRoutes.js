@@ -19,7 +19,7 @@ router.post("/generate-qr", generateQR);
 
 router.post("/register", async (req, res) => {
   try {
-    const { name, email, password, subject, teacherId } = req.body;
+    const { name, email, password, subject, teacherId,year } = req.body;
 
     const existing = await AttendTeacher.findOne({ email });
     if (existing) return res.status(400).json({ message: "Teacher already exists" });
@@ -31,6 +31,7 @@ router.post("/register", async (req, res) => {
       password: hashedPassword,
       subject,
       teacherId,
+      year
     });
 
     await teacher.save();
@@ -39,12 +40,10 @@ router.post("/register", async (req, res) => {
     res.status(500).json({ message: "Error creating teacher" });
   }
 });
-
-
 router.get('/history/:teacherId', async (req, res) => {
   try {
     const { teacherId } = req.params;
-    const { division } = req.query; // optional filter
+    const { division } = req.query;
 
     const teacher = await AttendTeacher.findOne({ teacherId });
     if (!teacher) return res.status(404).json({ message: 'Teacher not found' });
@@ -52,10 +51,10 @@ router.get('/history/:teacherId', async (req, res) => {
     const fromDate = new Date();
     fromDate.setDate(fromDate.getDate() - 30);
 
-    // Find all sessions by this teacher in last 30 days
     const sessionQuery = {
       teacherId,
-      date: { $gte: fromDate.toISOString().slice(0, 10) } // only date string match
+      date: { $gte: fromDate.toISOString().slice(0, 10) }, // filtering last 30 days
+      year: teacher.year // ✅ filter by teacher's year
     };
     if (division) sessionQuery.division = division;
 
@@ -67,7 +66,11 @@ router.get('/history/:teacherId', async (req, res) => {
       const logs = await AttendLog.find({ sessionId: session._id });
       const presentIds = logs.map(l => l.studentId);
 
-      const students = await AttendStudent.find({ division: session.division });
+      // ✅ Fetch only students of matching division AND year
+      const students = await AttendStudent.find({
+        division: session.division,
+        year: teacher.year
+      });
 
       const list = students.map(s => ({
         name: s.name,
@@ -95,7 +98,46 @@ router.get('/history/:teacherId', async (req, res) => {
 
 
 
+// POST /teachers/toggle-presenty
+router.post('/toggle-presenty', async (req, res) => {
+  const { teacherId, active } = req.body;
 
+  try {
+    const teacher = await AttendTeacher.findOne({ teacherId });
+    if (!teacher) return res.status(404).json({ error: 'Teacher not found' });
+    
+    console.log(active)
+    teacher.presentyActive = active;
+    await teacher.save();
+
+    res.json({ success: true, message: `Presenty ${active ? 'activated' : 'deactivated'}` });
+  } catch (err) {
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// GET /teachers/:teacherId
+router.get('/:teacherId', async (req, res) => {
+  const teacher = await AttendTeacher.findOne({ teacherId: req.params.teacherId });
+  if (!teacher) return res.status(404).json({ error: 'Teacher not found' });
+  res.json(teacher);
+});
+
+// ✅ GET /teachers/validate-session/:sessionId
+router.get('/validate-session/:sessionId', async (req, res) => {
+  try {
+    const session = await AttendSession.findById(req.params.sessionId);
+    if (!session) return res.status(404).json({ error: 'Session not found' });
+
+    const teacher = await AttendTeacher.findOne({ teacherId: session.teacherId });
+    if (!teacher) return res.status(404).json({ error: 'Teacher not found' });
+
+    res.json({ presentyActive: teacher.presentyActive === true });
+  } catch (err) {
+    console.error('Validation error:', err);
+    res.status(500).json({ error: 'Server error during validation' });
+  }
+});
 
 
 // ✅ BACKEND: GET /monitor/:sessionId

@@ -23,15 +23,15 @@ exports.loginTeacher = async (req, res) => {
 };
 
 exports.generateQR = async (req, res) => {
-  const { teacherId, subject, division } = req.body;
+  const { teacherId, subject, division,year } = req.body;
   const date = new Date().toISOString().slice(0, 10); // YYYY-MM-DD
 
   try {
     let session = await AttendSession.findOne({ teacherId, division, subject, date });
 
     if (!session) {
-      const qrHash = `${teacherId}_${subject}_${division}_${date}`;
-      session = new AttendSession({ teacherId, division, subject, date, qrHash });
+      const qrHash = `${teacherId}_${subject}_${division}_${date}_${year}`;
+      session = new AttendSession({ teacherId, division, subject, date, qrHash,year });
       await session.save();
     }
 

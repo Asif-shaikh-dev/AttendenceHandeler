@@ -7,6 +7,7 @@ import {
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import axios from '../config/api';
 import Toast from 'react-native-toast-message';
+import { Picker } from '@react-native-picker/picker';
 import { useNavigation } from '@react-navigation/native';
 
 export default function AuthScreen() {
@@ -15,7 +16,7 @@ export default function AuthScreen() {
   const [blockTime, setBlockTime] = useState(null);
   const [loading, setLoading] = useState(false);
 
-  const [isRegister, setIsRegister] = useState(true);
+  const [isRegister, setIsRegister] = useState(false);
   const [form, setForm] = useState({
     name: '', email: '', password: '',
     department: '', division: '', class: '', rollNo: ''
@@ -31,6 +32,7 @@ export default function AuthScreen() {
   useEffect(() => {
     const checkBlock = async () => {
       const blockedUntil = await AsyncStorage.getItem('blockedUntil');
+
       if (blockedUntil && Date.now() < parseInt(blockedUntil)) {
         const mins = Math.ceil((parseInt(blockedUntil) - Date.now()) / 60000);
         setBlocked(true);
@@ -49,8 +51,10 @@ export default function AuthScreen() {
     checkBlock();
   }, []);
 
+  
+
   const handleSubmit = async () => {
-    if (!form.email || !form.password || (isRegister && (!form.name || !form.class || !form.department || !form.division || !form.rollNo))) {
+    if (!form.email || !form.password || (isRegister && (!form.name || !form.year || !form.department || !form.division || !form.rollNo))) {
       return showToast('error', 'Please fill all fields');
     }
     setLoading(true);
@@ -100,7 +104,7 @@ export default function AuthScreen() {
         >
           {blocked && (
             <View style={styles.warningBox}>
-              <Text style={styles.blockText}>Attendance already marked.</Text>
+              <Text style={styles.blockText}>Attendance marked.</Text>
               <Text style={styles.blockText}>Please wait {blockTime} minute(s).</Text>
             </View>
           )}
@@ -114,17 +118,16 @@ export default function AuthScreen() {
           </TouchableOpacity>
 
           <Text style={styles.heading}>{isRegister ? 'Register' : 'Login'}</Text>
-
           {isRegister && (
-            <>
-              <TextInput editable={!blocked} style={styles.input} placeholder="Name" onChangeText={(text) => handleChange('name', text)} />
-              <TextInput editable={!blocked} style={styles.input} placeholder="Class" onChangeText={(text) => handleChange('class', text)} />
-              <TextInput editable={!blocked} style={styles.input} placeholder="Department (e.g. BSc CS)" onChangeText={(text) => handleChange('department', text)} />
-              <TextInput editable={!blocked} style={styles.input} placeholder="Division (A or B)" onChangeText={(text) => handleChange('division', text)} />
-              <TextInput editable={!blocked} style={styles.input} placeholder="Roll No" onChangeText={(text) => handleChange('rollNo', text)} />
-            </>
-          )}
 
+            <TextInput
+              editable={!blocked}
+              style={styles.input}
+              placeholder="Name"
+              onChangeText={(text) => handleChange('name', text)}
+            />
+
+          )}
           <TextInput
             style={styles.input}
             editable={!blocked}
@@ -140,6 +143,63 @@ export default function AuthScreen() {
             secureTextEntry
             onChangeText={(text) => handleChange('password', text)}
           />
+
+          {isRegister && (
+            <>
+           
+
+
+              <TextInput
+                editable={!blocked}
+                style={styles.input}
+                placeholder="Roll No"
+                onChangeText={(text) => handleChange('rollNo', text)}
+                keyboardType="numeric"
+              />
+              <View style={styles.dropdownContainer}>
+                <Picker
+                  selectedValue={form.year}
+                  onValueChange={(value) => handleChange('year', value)}
+                  enabled={!blocked}
+                >
+                  <Picker.Item label="Select Year" value="" />
+                  <Picker.Item label="FY" value="FY" />
+                  <Picker.Item label="SY" value="SY" />
+                  <Picker.Item label="TY" value="TY" />
+                </Picker>
+              </View>
+
+              <View style={styles.dropdownContainer}>
+                <Picker
+                  selectedValue={form.department}
+                  onValueChange={(value) => handleChange('department', value)}
+                  enabled={!blocked}
+                >
+                  <Picker.Item label="Select Department" value="" />
+                  <Picker.Item label="BSC_CS" value="BSC_CS" />
+                  <Picker.Item label="BCOM" value="BCOM" />
+                  <Picker.Item label="BA" value="BA" />
+                  {/* Add more departments as needed */}
+                </Picker>
+              </View>
+
+              <View style={styles.dropdownContainer}>
+                <Picker
+                  selectedValue={form.division}
+                  onValueChange={(value) => handleChange('division', value)}
+                  enabled={!blocked}
+                >
+                  <Picker.Item label="Select Division" value="" />
+                  <Picker.Item label="A" value="A" />
+                  <Picker.Item label="B" value="B" />
+                </Picker>
+              </View>
+
+
+            </>
+          )}
+
+
 
           <TouchableOpacity style={[styles.btn, blocked && { opacity: 0.5 }]} onPress={handleSubmit} disabled={blocked || loading}>
             {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>{isRegister ? 'Register' : 'Login'}</Text>}
@@ -177,5 +237,14 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: 'bold',
   },
+  dropdownContainer: {
+    borderWidth: 1,
+    borderColor: '#ccc',
+    borderRadius: 8,
+    marginBottom: 12,
+    overflow: 'hidden',
+
+  },
+
 
 });

@@ -6,6 +6,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import TeacherLogin from '../screens/TeacherLogin';
 import TeacherQR from '../screens/TeacherQR';
 import TeacherHistoryScreen from '../screens/TeacherHistoryScreen';
+import RegisterTeacher from '../screens/RegisterTeacher';
 
 const Stack = createNativeStackNavigator();
 
@@ -21,10 +22,14 @@ export default function AppNavigator() {
   //   }, []);
 
   return (
-    <Stack.Navigator initialRouteName={initialRoute}>
+    <Stack.Navigator initialRouteName={initialRoute} screenOptions={{
+      animation: 'fade', // Options: 'slide_from_right', 'fade', 'none'
+      headerShown: false,
+    }}>
       <Stack.Screen name="Auth" component={AuthScreen} options={{ headerShown: false }} />
       <Stack.Screen name="QRScanner" component={QRScannerScreen} options={{ headerShown: false }} />
       <Stack.Screen name="TeacherLogin" component={TeacherLogin} options={{ headerShown: false }} />
+      <Stack.Screen name="RegisterTeacher" component={RegisterTeacher} options={{ headerShown: false }} />
 
       <Stack.Screen name="TeacherQR" component={TeacherQR} options={{ headerShown: false }} />
       <Stack.Screen name="AttendanceList" component={TeacherHistoryScreen} />

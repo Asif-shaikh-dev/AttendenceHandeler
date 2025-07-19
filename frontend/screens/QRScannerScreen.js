@@ -1,6 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import {
-    View, Text, StyleSheet, SafeAreaView, ActivityIndicator
+    View, Text, StyleSheet, SafeAreaView, ActivityIndicator,
+    Touchable,
+    TouchableOpacity
 } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -47,73 +49,105 @@ export default function QRScannerScreen() {
     }, []);
 
     const handleBarcodeScanned = async ({ data }) => {
-        if (scanned || blocked) return;
-      
-        // Check block before entering try-catch
+      if (scanned || blocked) return;
+    
+      try {
+        if (!data || typeof data !== 'string' || !data.startsWith('{')) {
+          Toast.show({ type: 'error', text1: 'Invalid QR format' });
+          return;
+        }
+    
+        setScanned(true);
+    
+        let qr;
+        try {
+          qr = JSON.parse(data);
+        } catch (err) {
+          Toast.show({ type: 'error', text1: 'QR data corrupted' });
+          setScanned(false);
+          return;
+        }
+    
+        if (!student) {
+          Toast.show({ type: 'error', text1: 'Student not loaded' });
+          setScanned(false);
+          return;
+        }
+    
+        // ❌ Year Mismatch
+        if (student.year !== qr.year) {
+          Toast.show({ type: 'error', text1: 'Year mismatch ❌' });
+          setTimeout(() => setScanned(false), 3000);
+          return;
+        }
+    
+        // ❌ Division Mismatch
+        if (student.division !== qr.division) {
+          Toast.show({ type: 'error', text1: 'Division mismatch ❌' });
+          setTimeout(() => setScanned(false), 3000);
+          return;
+        }
+    
+        // ✅ Check presentyActive
+        try {
+          const validationRes = await axios.get(`/teachers/validate-session/${qr.sessionId}`);
+          if (!validationRes.data.presentyActive) {
+            Toast.show({ type: 'error', text1: 'Presenty not active by teacher 🚫' });
+            setScanned(false);
+            return;
+          }
+        } catch (err) {
+          Toast.show({ type: 'error', text1: 'Failed to validate session' });
+          setScanned(false);
+          return;
+        }
+    
+        // ❌ Check for block
         const blockedUntil = await AsyncStorage.getItem('blockedUntil');
         if (blockedUntil && Date.now() < parseInt(blockedUntil)) {
           const mins = Math.ceil((parseInt(blockedUntil) - Date.now()) / 60000);
           setBlocked(true);
           setBlockTime(mins);
-          Toast.show({ type: 'error', text1: `Wait ${mins} minute(s)` });
-      
-          // Automatically remove block after time passes
+          Toast.show({ type: 'error', text1: `Wait ${mins} min(s) before next scan ⏳` });
+    
           setTimeout(() => {
             setBlocked(false);
             setBlockTime(null);
           }, parseInt(blockedUntil) - Date.now());
-      
-          return; // ⛔ prevent try-catch from executing
+    
+          return;
         }
-      
-        try {
-          setScanned(true);
-          const qr = JSON.parse(data); // { sessionId, division, date }
-      
-          if (!student) {
-            Toast.show({ type: 'error', text1: 'Student not loaded' });
-            return;
-          }
-      
-          if (student.division !== qr.division) {
-            Toast.show({ type: 'error', text1: 'Division mismatch' });
-            setTimeout(() => setScanned(false), 10000); // block scan for 10s
-            return;
-          }
-      
-          // ✅ Send to backend
+    
+        // ✅ All good — Mark attendance
+       
           await axios.post('/students/scan', {
             studentId: student._id,
             qrData: {
               sessionId: qr.sessionId,
               division: qr.division,
               date: qr.date,
+              year: qr.year,
             },
           });
-      
-          Toast.show({ type: 'success', text1: 'Attendance marked' });
-      
-          // ✅ Set 30-min block and logout
+    
+          Toast.show({ type: 'success', text1: 'Attendance marked ✅' });
+    
+          // Set block timer (30 mins)
           const blockUntil = Date.now() + 30 * 60 * 1000;
           await AsyncStorage.setItem('blockedUntil', blockUntil.toString());
+          console.log(blockedUntil)
+    
           await AsyncStorage.removeItem('token');
           await AsyncStorage.removeItem('studentId');
           navigation.replace('Auth');
-
-          
-        } catch (err) {
-          Toast.show({ type: 'error', text1: 'Invalid or expired QR' });
-          setErrorMessage('Invalid or expired QR code!');
-          setScanError(true);
-          setScanned(false);
-      
-          setTimeout(() => {
-            setScanError(false);
-            setErrorMessage('');
-          }, 4000);
-        }
-      };
-      
+        
+    
+      } catch (err) {
+        Toast.show({ type: 'error', text1: 'Invalid or expired QR ❌' });
+        setScanned(false);
+      }
+    };
+    
 
     if (!permission) {
         return <ActivityIndicator size="large" style={{ marginTop: 50 }} />;
@@ -130,6 +164,9 @@ export default function QRScannerScreen() {
 
     return (
         <SafeAreaView style={styles.container}>
+        <TouchableOpacity onPress={() => navigation.navigate('Auth')} style={{ marginBottom: 20 }}>
+          <Text>Click Here Navigate Back</Text>
+        </TouchableOpacity>
             <Text style={styles.text}>Scan QR to Mark Attendance</Text>
 
             {blocked ? (

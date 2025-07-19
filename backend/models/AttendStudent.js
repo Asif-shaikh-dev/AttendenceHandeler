@@ -5,7 +5,7 @@ const studentSchema = new mongoose.Schema({
   email: String,
   password: String,
   department: String,
-  class: String,
+  year: String,
   rollNo: String,
   division: String,
   lastScanAt: Date,

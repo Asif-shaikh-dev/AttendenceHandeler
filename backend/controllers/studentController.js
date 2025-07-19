@@ -8,9 +8,11 @@ const JWT_SECRET = process.env.JWT_SECRET;
 
 // Register Student
 exports.registerStudent = async (req, res) => {
-  const { name, email, password, department, division, class: studentClass, rollNo } = req.body;
+  const { name, email, password, department, division, year, rollNo } = req.body;
   try {
     const exists = await AttendStudent.findOne({
+      department,
+      year,
       $or: [{ email }, { rollNo }]
     });
     if (exists) {
@@ -19,7 +21,7 @@ exports.registerStudent = async (req, res) => {
     }
 
     const hashed = await bcrypt.hash(password, 10);
-    const student = new AttendStudent({ name, email, password: hashed, department, division, class: studentClass, rollNo });
+    const student = new AttendStudent({ name, email, password: hashed, department, division, year, rollNo });
     await student.save();
     res.status(201).json({ message: "Registered successfully" });
   } catch (err) {
@@ -46,21 +48,29 @@ exports.loginStudent = async (req, res) => {
 
 // Scan QR and Mark Attendance
 exports.scanQR = async (req, res) => {
-  const { studentId, qrData } = req.body; // qrData = { sessionId, division, date }
+  const { studentId, qrData } = req.body; // qrData = { sessionId, division, date,year }
 
   try {
     const student = await AttendStudent.findById(studentId);
     if (!student) return res.status(404).json({ message: "Student not found" });
 
     // Check division match
-    if (student.division !== qrData.division) {
+    if (student.division !== qrData.division ) {
       return res.status(400).json({ message: "Division mismatch" });
+    }else if(student.year!== qrData.year){
+      return res.status(400).json({ message: "Year mismatch" });
     }
 
     // Check cooldown (30 mins)
     const now = new Date();
     if (student.lastScanAt && now - new Date(student.lastScanAt) < 30 * 60 * 1000) {
       return res.status(403).json({ message: "Scan blocked: wait 30 minutes" });
+    }
+
+    const logCount = await AttendLog.countDocuments();
+    if (logCount >= 100) {
+      const oldestLog = await AttendLog.findOne().sort({ createdAt: 1 }); // Oldest first
+      if (oldestLog) await oldestLog.deleteOne(); // Delete the oldest
     }
 
     // Create attendance log

@@ -6,6 +6,11 @@ const teacherSchema = new mongoose.Schema({
   name: String,
   subject: String,
   teacherId: String,
+  year:String,
+  presentyActive: {
+    type: Boolean,
+    default: false,
+  },
 });
 
 module.exports = mongoose.model("AttendTeacher", teacherSchema);

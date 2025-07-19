@@ -16,12 +16,15 @@ export default function TeacherHistoryScreen() {
       setLoading(true);
       const info = await AsyncStorage.getItem('teacherInfo');
       const teacher = JSON.parse(info);
-      const res = await axios.get(`/teachers/history/${teacher.teacherId}?division=${division}`);
+      const res = await axios.get(
+        `/teachers/history/${teacher.teacherId}?division=${division}&year=${teacher.year}`
+      );
+      
 
       const sortedHistory = (res.data.history || []).map(session => ({
         ...session,
         students: session.students.sort(
-          (a, b) => parseInt(a.rollNo) - parseInt(b.rollNo)
+          (a, b) => parseInt(a.rollNo || '0') - parseInt(b.rollNo || '0')
         )
       }));
       setHistory(sortedHistory);
@@ -80,17 +83,17 @@ export default function TeacherHistoryScreen() {
               history.map((session, idx) => (
                 <View key={idx} style={styles.tableBlock}>
                   <Text style={styles.tableHeader}>
-                    {session.subject} - {session.date} (✅ {session.presentCount}/{session.total})
+                    {session.subject} - {session.date} ({session.presentCount}/{session.total})
                   </Text>
                   <View style={styles.tableRow}>
                     <Text style={styles.cell}>Roll No</Text>
-                    {/* <Text style={styles.cell}>Name</Text> */}
+                    <Text style={styles.cell}>Name</Text>
                     <Text style={styles.cell}>Status</Text>
                   </View>
                   {session.students.map((s, i) => (
                     <View key={i} style={styles.tableRow}>
                       <Text style={styles.cell}>{s.rollNo}</Text>
-                      {/* <Text style={styles.cell}>{s.name}</Text> */}
+                      <Text style={styles.cell}>{s.name}</Text>
 
                       <Text
                         style={[
