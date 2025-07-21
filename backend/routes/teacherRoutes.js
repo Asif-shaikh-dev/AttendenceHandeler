@@ -5,6 +5,8 @@ const AttendTeacher = require("../models/AttendTeacher");
 const AttendLog = require("../models/AttendLog");
 const AttendSession = require("../models/AttendSession");
 const AttendStudent = require("../models/AttendStudent");
+const Template = require("../models/TeacherStudentTemplate");
+
 
 const {
   loginTeacher,
@@ -140,6 +142,8 @@ router.get('/validate-session/:sessionId', async (req, res) => {
 });
 
 
+
+
 // ✅ BACKEND: GET /monitor/:sessionId
 // router.get('/monitor/:sessionId', async (req, res) => {
 //   try {
@@ -194,5 +198,32 @@ router.get('/:id', async (req, res) => {
     res.status(500).json({ message: "Error fetching teacher" });
   }
 });
+
+
+// POST /teachers/register-template-student
+router.post("/register-template-student", async (req, res) => {
+  const { teacherId, year, division, department, name, rollNo } = req.body;
+
+  try {
+    const teacher = await AttendTeacher.findOne({ teacherId });
+    if (!teacher) return res.status(404).json({ message: "Teacher not found" });
+
+    const template = await Template.findOneAndUpdate(
+      { teacherId: teacher._id, year, division, department },
+      {
+        $addToSet: {
+          students: { name, rollNo }
+        }
+      },
+      { upsert: true, new: true }
+    );
+
+    res.json({ message: "Student added to template", template });
+  } catch (err) {
+    console.error("Template registration error:", err);
+    res.status(500).json({ message: "Server error" });
+  }
+});
+
 
 module.exports = router;

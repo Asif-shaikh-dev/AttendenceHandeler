@@ -5,8 +5,13 @@ const teacherSchema = new mongoose.Schema({
   password: String,
   name: String,
   subject: String,
-  teacherId: String,
-  year:String,
+  teacherId: {
+    type: String,
+    default: function () {
+      return this._id.toString();
+    },
+  },
+  year: String,
   presentyActive: {
     type: Boolean,
     default: false,

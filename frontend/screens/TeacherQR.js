@@ -29,7 +29,7 @@ export default function TeacherQR() {
       const teacher = JSON.parse(info);
       const res = await axios.post('/teachers/generate-qr', {
         teacherId: teacher.teacherId,
-        year: teacher.year || 'Test',
+        year: teacher.year,
         subject: teacher.subject,
         division,
       });

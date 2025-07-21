@@ -81,6 +81,21 @@ exports.scanQR = async (req, res) => {
     student.lastScanAt = now;
     await student.save();
 
+
+    // const session = await AttendSession.findById(qrData.sessionId);
+    // if (session) {
+    //   await Template.updateOne(
+    //     {
+    //       teacherId: session.teacherId,
+    //       year: student.year,
+    //       division: student.division
+    //     },
+    //     {
+    //       $pull: { students: { rollNo: student.rollNo } }
+    //     }
+    //   );
+    // }
+
     res.json({ message: "Attendance marked successfully" });
   } catch (err) {
     res.status(500).json({ message: "Server error" });

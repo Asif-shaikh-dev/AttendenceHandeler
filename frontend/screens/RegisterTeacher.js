@@ -108,6 +108,8 @@ const RegisterTeacher = () => {
                                 <Picker.Item label="Python" value="Python" />
                                 <Picker.Item label="SE" value="SE" />
                                 <Picker.Item label="C" value="C" />
+                                <Picker.Item label="DBMS" value="DBMS" />
+                                <Picker.Item label="IKS" value="IKS" /> 
                             </Picker>
                         </View>
                         <View style={styles.pickerContainer}>
