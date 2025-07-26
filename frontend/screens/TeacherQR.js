@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from 'react';
+import { LinearGradient } from 'expo-linear-gradient';
+import AnimatedBubbles from '../components/AnimatedBubbles';
 import {
   View, Text, TouchableOpacity, StyleSheet, SafeAreaView,
   ActivityIndicator, ScrollView
@@ -19,14 +21,17 @@ export default function TeacherQR() {
   const [showTable, setShowTable] = useState(true);
   const [attendanceList, setAttendanceList] = useState([]);
   const [total, setTotal] = useState({ present: 0, total: 0 });
+  const [techername, setTechername] = useState('');
 
   const navigation = useNavigation();
+
 
   const fetchQR = async () => {
     try {
       setLoading(true);
       const info = await AsyncStorage.getItem('teacherInfo');
       const teacher = JSON.parse(info);
+      setTechername(teacher.name);
       const res = await axios.post('/teachers/generate-qr', {
         teacherId: teacher.teacherId,
         year: teacher.year,
@@ -41,33 +46,34 @@ export default function TeacherQR() {
       setLoading(false);
     }
   };
-  const fetchAttendance = async () => {
-    if (!qrData?._id) return;
+  // const fetchAttendance = async () => {
+  //   if (!qrData?._id) return;
 
-    try {
-      const res = await axios.get(`/teachers/monitor/${qrData._id}`);
-      const { students = [], present = 0, total = 0 } = res.data;
+  //   try {
+  //     const res = await axios.get(`/teachers/monitor/${qrData._id}`);
+  //     const { students = [], present = 0, total = 0 } = res.data;
 
-      // Create formatted list with P/A status
-      const combined = students.map(s => ({
-        name: s.name,
-        rollNo: s.rollNo,
-        status: s.present ? 'P' : 'A',
-      }));
+  //     // Create formatted list with P/A status
+  //     const combined = students.map(s => ({
+  //       name: s.name,
+  //       rollNo: s.rollNo,
+  //       status: s.present ? 'P' : 'A',
+  //     }));
 
-      setAttendanceList(combined);
-      setTotal({ present, total });
-      setShowTable(true);
-    } catch (err) {
-      Toast.show({ type: 'error', text1: 'Failed to load attendance' });
-    }
-  };
+  //     setAttendanceList(combined);
+  //     setTotal({ present, total });
+  //     setShowTable(true);
+  //   } catch (err) {
+  //     Toast.show({ type: 'error', text1: 'Failed to load attendance' });
+  //   }
+  // };
   const [presentyActive, setPresentyActive] = useState(false);
 
   const togglePresenty = async () => {
     try {
       const info = await AsyncStorage.getItem('teacherInfo');
       const teacher = JSON.parse(info);
+
       const res = await axios.post('/teachers/toggle-presenty', {
         teacherId: teacher.teacherId,
         active: !presentyActive,
@@ -87,98 +93,117 @@ export default function TeacherQR() {
   const handleLogout = async () => {
     await AsyncStorage.removeItem('teacherToken');
     await AsyncStorage.removeItem('teacherInfo');
+    Toast.show({ type: 'success', text1: 'Logged out successfully' });
+
     navigation.replace('Auth');
   };
-  const teacher = 'Asif'
+
+
+
+
   return (
-    <SafeAreaView style={styles.container}>
-      {/* Header */}
-      <View style={styles.header}>
-        <TextTicker
-          style={styles.tickerText}
-          duration={6000}
-          loop
-          bounce
-          repeatSpacer={50}
-          marqueeDelay={1000}
-        >
-          {teacher}
-        </TextTicker>
+    <LinearGradient
+      colors={['#50a3a2', '#53e3a6']}
+      style={{ flex: 1 }}
+      start={{ x: 0, y: 0 }}
+      end={{ x: 1, y: 1 }}
+    >
+      <AnimatedBubbles />
+      <SafeAreaView style={styles.container}>
 
-        <TouchableOpacity onPress={handleLogout}>
-          <Text style={styles.logout}>Logout</Text>
-        </TouchableOpacity>
-      </View>
+        <View style={styles.header}>
+          <TextTicker
+            style={styles.tickerText}
+            duration={6000}
+            loop
+            bounce
+            repeatSpacer={50}
+            marqueeDelay={1000}
+          >
+            {techername || 'QR'} - {qrData?.subject || 'Subject'} - {qrData?.year}
+          </TextTicker>
 
-
-
-      {/* Division Selector */}
-      <View style={styles.divSelect}>
-        {['A', 'B'].map(div => (
-          <TouchableOpacity
-            key={div}
-            style={[styles.divBtn, division === div && styles.active]}
-            onPress={() => setDivision(div)}>
-            <Text style={{ color: division === div ? '#fff' : '#1e293b', fontWeight: '600' }}>
-              Div {div}
-            </Text>
-
+          <TouchableOpacity style={styles.logOutBtn} onPress={handleLogout}>
+            <Text style={styles.logout}>Logout</Text>
           </TouchableOpacity>
-        ))}
-      </View>
+        </View>
 
 
 
-      {/* QR Display */}
-      <View style={{ marginTop: 40, alignItems: 'center' }}>
-        {loading ? (
-          <ActivityIndicator size="large" color="#0000ff" />
-        ) : qrData ? (
-          <>
-            <QRCode
-              value={JSON.stringify({
-                sessionId: qrData._id, //Session Id  
-                division: qrData.division,
-                date: qrData.date,
-                year: qrData.year
-
-              })}
-              size={250}
-            />
-            <Text style={styles.qrLabel}>
-              QR for {qrData.subject} - Div {qrData.division}
-            </Text>
-            <View style={styles.PresntyDiv}>
-              <TouchableOpacity
-                style={[
-                  styles.presentyBtn,
-                  presentyActive ? styles.presentyActive : styles.presentyInactive,
-                ]}
-                onPress={togglePresenty}
-              >
-                <Text style={styles.presentyText}>
-                  {presentyActive ? "Disable Presenty" : "Set Presenty Active"}
-                </Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={styles.monitorBtn}
-                activeOpacity={0.8}
-                onPress={() => navigation.navigate('AttendanceList')}
-              >
-                <Text style={styles.monitorBtnText}>Monitor Attendance</Text>
-              </TouchableOpacity>
-
-            </View>
-          </>
-        ) : (
-          <Text>No QR Data</Text>
-        )}
-      </View>
-
-      {/* Attendance Table */}
+        {/* Division Selector */}
+        <View style={styles.divSelect}>
+          {['A', 'B'].map(div => (
+            <TouchableOpacity
+              key={div}
+              style={[
+                styles.divBtn,
+                division === div ? styles.active : styles.inactive
+              ]}
+              onPress={() => setDivision(div)}
+            >
+              <Text style={{
+                color: division === div ? '#fff' : '#64748b', // white if active, gray if inactive
+                fontWeight: '500'
+              }}>
+                Div {div}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </View>
 
 
-    </SafeAreaView >
+
+        {/* QR Display */}
+        <View style={{ marginTop: 40, alignItems: 'center' }}>
+          {loading ? (
+            <ActivityIndicator size="large" color="#0000ff" />
+          ) : qrData ? (
+            <>
+              <QRCode
+                value={JSON.stringify({
+                  sessionId: qrData._id, //Session Id  
+                  division: qrData.division,
+                  date: qrData.date,
+                  year: qrData.year
+
+                })}
+                size={250}
+              />
+              <Text style={styles.qrLabel}>
+                QR for {qrData.subject} - Div {qrData.division}
+              </Text>
+              <View style={styles.PresntyDiv}>
+                <TouchableOpacity
+                  style={[
+                    styles.presentyBtn,
+                    presentyActive ? styles.presentyActive : styles.presentyInactive,
+                  ]}
+                  onPress={togglePresenty}
+                >
+                  <Text style={styles.presentyText}>
+                    {presentyActive ? "Disable Presenty" : "Set Presenty Active"}
+                  </Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.monitorBtn}
+                  activeOpacity={0.8}
+                  onPress={() => navigation.navigate('AttendanceList')}
+                >
+                  <Text style={styles.monitorBtnText}>Monitor Attendance</Text>
+                </TouchableOpacity>
+
+              </View>
+            </>
+          ) : (
+            <Text>No QR Data</Text>
+          )}
+        </View>
+
+        {/* Attendance Table */}
+
+
+      </SafeAreaView >
+    </LinearGradient>
   );
 
 }
@@ -188,7 +213,6 @@ const styles = StyleSheet.create({
     flex: 1,
     paddingTop: Platform.OS === 'android' ? StatusBar.currentHeight + 10 : 20,
     paddingHorizontal: 20,
-    backgroundColor: '#f5f7fa', // light gray background
   },
 
   header: {
@@ -202,37 +226,41 @@ const styles = StyleSheet.create({
   },
   tickerText: {
     fontSize: 16,
-    fontWeight: 'bold',
-    color: '#333',
+    fontWeight: '300',
+    color: '#fff',
     maxWidth: 200, // Adjust based on screen space
+    marginBottom: 10
   },
-  
+
 
   heading: {
     fontSize: 24,
     fontWeight: '700',
     color: '#1e293b', // slate-800
+
   },
 
   logout: {
+    color: '#53e3a6',
+    fontWeight: '400',
+    textAlign: 'center',
     fontSize: 14,
-    color: '#fff',
-    backgroundColor: '#ef4444', // red-500
-    paddingVertical: 8,
-    paddingHorizontal: 14,
+  },
+  logOutBtn: {
+    backgroundColor: '#fff',
+    padding: 5,
+    paddingHorizontal: 10,
     borderRadius: 8,
-    fontWeight: '600',
-    elevation: 3,
+    elevation: 1,
 
   },
 
   presentyBtn: {
-    paddingVertical: 12,
-    paddingHorizontal: 20,
-    borderRadius: 10,
-    alignItems: 'center',
-
-    elevation: 3,
+    backgroundColor: '#fff',
+    width: 260,
+    padding: 12,
+    borderRadius: 8,
+    marginTop: 10,
   },
 
   presentyActive: {
@@ -240,13 +268,14 @@ const styles = StyleSheet.create({
   },
 
   presentyInactive: {
-    backgroundColor: '#22c55e', // green-500
+    backgroundColor: '#50a3a2', // green-500
   },
 
   presentyText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '600',
+    color: 'white',
+    fontWeight: '300',
+    textAlign: 'center',
+    fontSize: 18,
   },
   PresntyDiv: {
     flex: 'column',
@@ -261,8 +290,6 @@ const styles = StyleSheet.create({
 
   divBtn: {
     borderWidth: 1,
-    borderColor: '#cbd5e1', // gray-300
-    backgroundColor: '#fff',
     paddingVertical: 10,
     paddingHorizontal: 20,
     marginHorizontal: 8,
@@ -271,11 +298,15 @@ const styles = StyleSheet.create({
   },
 
   active: {
-    backgroundColor: '#3b82f6', // blue-500
-    borderColor: '#3b82f6',
+    backgroundColor: '#202224', // blue-500
+    borderColor: '##f2f2f2',
   },
 
-
+  inactive: {
+    backgroundColor: '#f2f2f2',     // light bg
+    borderColor: '#cbd5e1',         // gray border
+    opacity: 0.8,
+  },
   qrLabel: {
     marginTop: 15,
     fontSize: 16,
@@ -284,24 +315,31 @@ const styles = StyleSheet.create({
   },
 
   monitorBtn: {
-
-    paddingVertical: 12,
-    paddingHorizontal: 20,
-    backgroundColor: '#007bff',
-    borderRadius: 10,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.3,
-    shadowRadius: 4,
-    elevation: 5,
-    alignItems: 'center',
-    justifyContent: 'center',
+    backgroundColor: '#fff',
+    width: 260,
+    padding: 12,
+    borderRadius: 8,
+    marginTop: 10,
   },
 
   monitorBtnText: {
-    color: 'white',
-    fontSize: 16,
+    color: '#53e3a6',
+    fontWeight: '300',
+    textAlign: 'center',
+    fontSize: 18,
+  },
+  btn: {
+    backgroundColor: '#fff',
+    width: 260,
+    padding: 12,
+    borderRadius: 8,
+    marginTop: 10,
+  },
+  btnText: {
+    color: '#53e3a6',
     fontWeight: 'bold',
+    textAlign: 'center',
+    fontSize: 18,
   },
 
   tableContainer: {

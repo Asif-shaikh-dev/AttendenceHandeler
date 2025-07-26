@@ -27,7 +27,7 @@ exports.generateQR = async (req, res) => {
   const date = new Date().toISOString().slice(0, 10); // YYYY-MM-DD
 
   try {
-    let session = await AttendSession.findOne({ teacherId, division, subject, date });
+    let session = await AttendSession.findOne({ teacherId, division, subject, date ,year });
 
     if (!session) {
       const qrHash = `${teacherId}_${subject}_${division}_${date}_${year}`;

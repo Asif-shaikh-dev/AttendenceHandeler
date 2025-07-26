@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import Svg, { G, Path } from 'react-native-svg'
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity, ActivityIndicator, SafeAreaView,
   Button
@@ -72,15 +73,17 @@ export default function TeacherHistoryScreen() {
     }
   };
 
-  const printTableHTML = async (students, sessions,subject) => {
+  const printTableHTML = async (students, sessions, subject) => {
     const html = `
       <html>
         <head>
           <meta charset="utf-8" />
           <style>
-            table { width: 100%; border-collapse: collapse; }
-            th, td { border: 1px solid #000; padding: 8px; text-align: left; }
+            table { width: 100%; border-collapse: collapse; font-family: sans-serif; }
+            th, td { border: 1px solid #000; padding: 8px; text-align: center; }
             th { background-color: #f2f2f2; }
+            .present { color: green; font-weight: bold; }
+            .absent { color: red; font-weight: bold; }
           </style>
         </head>
         <body>
@@ -99,9 +102,11 @@ export default function TeacherHistoryScreen() {
                   <td>${student.rollNo}</td>
                   <td>${student.name}</td>
                   ${sessions.map(s => {
-                    const isPresent = s.students?.some(stu => stu.rollNo === student.rollNo);
-                    return `<td>${isPresent ? "P" : "A"}</td>`;
-                  }).join('')}
+      const entry = s.students?.find(stu => stu.rollNo === student.rollNo);
+      const status = entry?.status || 'A';
+      const className = status === 'P' ? 'present' : 'absent';
+      return `<td class="${className}">${status}</td>`;
+    }).join('')}
                 </tr>
               `).join('')}
             </tbody>
@@ -109,7 +114,7 @@ export default function TeacherHistoryScreen() {
         </body>
       </html>
     `;
-  
+
     try {
       const path = FileSystem.documentDirectory + 'attendance.html';
       await FileSystem.writeAsStringAsync(path, html, { encoding: FileSystem.EncodingType.UTF8 });
@@ -118,6 +123,8 @@ export default function TeacherHistoryScreen() {
       console.error('Error sharing HTML:', error);
     }
   };
+
+
 
   useEffect(() => {
     fetchHistory();
@@ -184,7 +191,7 @@ export default function TeacherHistoryScreen() {
     );
   };
 
-  
+
   //   const students = getUniqueStudents(); // Your list of students
   //   const attendanceData = history;       // Sessions and present students
 
@@ -244,22 +251,26 @@ export default function TeacherHistoryScreen() {
   // };
   return (
     <SafeAreaView style={styles.container}>
-      <Text style={styles.heading}>Attendance Table</Text>
+      <Text style={styles.heading}>Print Attendence</Text>
 
       {/* Division Switcher */}
       <View style={styles.divSwitch}>
-        <TouchableOpacity
-          style={[styles.divBtn, division === 'A' && styles.activeDiv]}
-          onPress={() => setDivision('A')}
-        >
-          <Text>Div A</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.divBtn, division === 'B' && styles.activeDiv]}
-          onPress={() => setDivision('B')}
-        >
-          <Text>Div B</Text>
-        </TouchableOpacity>
+       
+
+          <TouchableOpacity
+            style={[styles.divBtn, division === 'A' && styles.activeDiv]}
+            onPress={() => setDivision('A')}
+          >
+            <Text>Div A</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.divBtn, division === 'B' && styles.activeDiv]}
+            onPress={() => setDivision('B')}
+          >
+            <Text>Div B</Text>
+          </TouchableOpacity>
+   
+
       </View>
 
       {/* Print Button */}
@@ -321,7 +332,7 @@ export default function TeacherHistoryScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1, padding: 12, backgroundColor: '#fff' },
-  heading: { fontSize: 20, fontWeight: 'bold', marginBottom: 10, textAlign: 'center' },
+  heading: { fontSize: 20, fontWeight: 'bold', marginBottom: 10, textAlign: 'center', marginTop: 25 },
   divSwitch: { flexDirection: 'row', justifyContent: 'center', marginBottom: 10 },
   divBtn: {
     borderWidth: 1,

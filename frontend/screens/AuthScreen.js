@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from 'react';
+import { LinearGradient } from 'expo-linear-gradient';
+import AnimatedBubbles from '../components/AnimatedBubbles'; // ⬅️ adjust path
 import {
   View, Text, TextInput, TouchableOpacity,
   StyleSheet, SafeAreaView, KeyboardAvoidingView, Platform, ActivityIndicator,
@@ -51,7 +53,7 @@ export default function AuthScreen() {
     checkBlock();
   }, []);
 
-  
+
 
   const handleSubmit = async () => {
     if (!form.email || !form.password || (isRegister && (!form.name || !form.year || !form.department || !form.division || !form.rollNo))) {
@@ -91,145 +93,311 @@ export default function AuthScreen() {
     }
   };
 
-  return (
-    <SafeAreaView style={{ flex: 1 }}>
-      <KeyboardAvoidingView
-        style={{ flex: 1 }}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-        keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 20}
-      >
-        <ScrollView
-          contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 20 }}
-          keyboardShouldPersistTaps="handled"
+  return (<>
+    <LinearGradient
+      colors={['#50a3a2', '#53e3a6']}
+      style={{ flex: 1 }}
+      start={{ x: 0, y: 0 }}
+      end={{ x: 1, y: 1 }}
+    >
+      <AnimatedBubbles />
+      <SafeAreaView style={{ flex: 1 }}>
+        <KeyboardAvoidingView
+          style={{ flex: 1 }}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+          keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 20}
         >
-          {blocked && (
-            <View style={styles.warningBox}>
-              <Text style={styles.blockText}>Attendance marked.</Text>
-              <Text style={styles.blockText}>Please wait {blockTime} minute(s).</Text>
-            </View>
-          )}
-
-          <TouchableOpacity
-            style={styles.teacherBtn}
-            onPress={() => !blocked && navigation.navigate('TeacherLogin')}
-            disabled={blocked || loading}
+          <ScrollView
+            contentContainerStyle={styles.container}
+            keyboardShouldPersistTaps="handled"
           >
-            <Text style={[{ color: 'blue' }, blocked && { opacity: 0.5, color: 'red' }]}>Teacher?</Text>
-          </TouchableOpacity>
+            {blocked && (
+              <View style={styles.warningBox}>
+                <Text style={styles.blockText}>Attendance marked.</Text>
+                <Text style={styles.blockText}>Please wait {blockTime} minute(s).</Text>
+              </View>
+            )}
 
-          <Text style={styles.heading}>{isRegister ? 'Register' : 'Login'}</Text>
-          {isRegister && (
+            <TouchableOpacity
+              style={styles.teacherBtn}
+              onPress={() => !blocked && navigation.navigate('TeacherLogin')}
+              disabled={blocked || loading}
+            >
+              <Text style={[{ color: 'blue' }, blocked && { opacity: 0.5, color: 'red' }]}>Teacher?</Text>
+            </TouchableOpacity>
 
-            <TextInput
-              editable={!blocked}
-              style={styles.input}
-              placeholder="Name"
-              onChangeText={(text) => handleChange('name', text)}
-            />
-
-          )}
-          <TextInput
-            style={styles.input}
-            editable={!blocked}
-            placeholder="Email"
-            keyboardType="email-address"
-            autoCapitalize="none"
-            onChangeText={(text) => handleChange('email', text)}
-          />
-          <TextInput
-            style={styles.input}
-            editable={!blocked}
-            placeholder="Password"
-            secureTextEntry
-            onChangeText={(text) => handleChange('password', text)}
-          />
-
-          {isRegister && (
-            <>
-           
-
+            <Text style={styles.heading}>{isRegister ? 'Register' : 'Login'}</Text>
+            {isRegister && (
 
               <TextInput
                 editable={!blocked}
                 style={styles.input}
-                placeholder="Roll No"
-                onChangeText={(text) => handleChange('rollNo', text)}
-                keyboardType="numeric"
+                placeholder="Name"
+                onChangeText={(text) => handleChange('name', text)}
               />
-              <View style={styles.dropdownContainer}>
-                <Picker
-                  selectedValue={form.year}
-                  onValueChange={(value) => handleChange('year', value)}
-                  enabled={!blocked}
-                >
-                  <Picker.Item label="Select Year" value="" />
-                  <Picker.Item label="FY" value="FY" />
-                  <Picker.Item label="SY" value="SY" />
-                  <Picker.Item label="TY" value="TY" />
-                </Picker>
-              </View>
 
-              <View style={styles.dropdownContainer}>
-                <Picker
-                  selectedValue={form.department}
-                  onValueChange={(value) => handleChange('department', value)}
-                  enabled={!blocked}
-                >
-                  <Picker.Item label="Select Department" value="" />
-                  <Picker.Item label="BSC_CS" value="BSC_CS" />
-                  <Picker.Item label="BCOM" value="BCOM" />
-                  <Picker.Item label="BA" value="BA" />
-                  {/* Add more departments as needed */}
-                </Picker>
-              </View>
+            )}
+            <TextInput
+              style={styles.input}
+              editable={!blocked}
+              placeholder="Email"
+              keyboardType="email-address"
+              autoCapitalize="none"
+              onChangeText={(text) => handleChange('email', text)}
+            />
+            <TextInput
+              style={styles.input}
+              editable={!blocked}
+              placeholder="Password"
+              secureTextEntry
+              onChangeText={(text) => handleChange('password', text)}
+            />
 
-              <View style={styles.dropdownContainer}>
-                <Picker
-                  selectedValue={form.division}
-                  onValueChange={(value) => handleChange('division', value)}
-                  enabled={!blocked}
-                >
-                  <Picker.Item label="Select Division" value="" />
-                  <Picker.Item label="A" value="A" />
-                  <Picker.Item label="B" value="B" />
-                </Picker>
-              </View>
-
-
-            </>
-          )}
+            {isRegister && (
+              <>
 
 
 
-          <TouchableOpacity style={[styles.btn, blocked && { opacity: 0.5 }]} onPress={handleSubmit} disabled={blocked || loading}>
-            {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>{isRegister ? 'Register' : 'Login'}</Text>}
-          </TouchableOpacity>
+                <TextInput
+                  editable={!blocked}
+                  style={styles.input}
+                  placeholder="Roll No"
+                  onChangeText={(text) => handleChange('rollNo', text)}
+                  keyboardType="numeric"
+                />
+                <View style={styles.dropdownContainer}>
+                  <Picker
+                    selectedValue={form.year}
+                    onValueChange={(value) => handleChange('year', value)}
+                    enabled={!blocked}
+                  >
+                    <Picker.Item label="Select Year" value="" />
+                    <Picker.Item label="FY" value="FY" />
+                    <Picker.Item label="SY" value="SY" />
+                    <Picker.Item label="TY" value="TY" />
+                  </Picker>
+                </View>
 
-          <TouchableOpacity onPress={() => setIsRegister(!isRegister)} disabled={blocked || loading}>
-            <Text style={{ color: 'gray', marginTop: 10 }}>
-              {isRegister ? 'Already have an account? Login' : 'New here? Register'}
-            </Text>
-          </TouchableOpacity>
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+                <View style={styles.dropdownContainer}>
+                  <Picker
+                    selectedValue={form.department}
+                    onValueChange={(value) => handleChange('department', value)}
+                    enabled={!blocked}
+                  >
+                    <Picker.Item label="Select Department" value="" />
+                    <Picker.Item label="BSC_CS" value="BSC_CS" />
+                    <Picker.Item label="BCOM" value="BCOM" />
+                    <Picker.Item label="BA" value="BA" />
+                    {/* Add more departments as needed */}
+                  </Picker>
+                </View>
+
+                <View style={styles.dropdownContainer}>
+                  <Picker
+                    selectedValue={form.division}
+                    onValueChange={(value) => handleChange('division', value)}
+                    enabled={!blocked}
+                  >
+                    <Picker.Item label="Select Division" value="" />
+                    <Picker.Item label="A" value="A" />
+                    <Picker.Item label="B" value="B" />
+                  </Picker>
+                </View>
+
+
+              </>
+            )}
+
+
+
+            <TouchableOpacity style={[styles.btn, blocked && { opacity: 0.5 }]} onPress={handleSubmit} disabled={blocked || loading}>
+              {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>{isRegister ? 'Register' : 'Login'}</Text>}
+            </TouchableOpacity>
+
+            <TouchableOpacity onPress={() => setIsRegister(!isRegister)} disabled={blocked || loading}>
+              <Text style={{ color: '#f2f2f2', marginTop: 10 }}>
+                {isRegister ? 'Already have an account? Login' : 'New here? Register'}
+              </Text>
+            </TouchableOpacity>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </LinearGradient>
+  </>
+    // <SafeAreaView style={{ flex: 1 }}>
+    //   <KeyboardAvoidingView
+    //     style={{ flex: 1 }}
+    //     behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    //     keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 20}
+    //   >
+    //     <ScrollView
+    //       contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 20 }}
+    //       keyboardShouldPersistTaps="handled"
+    //     >
+    //       {blocked && (
+    //         <View style={styles.warningBox}>
+    //           <Text style={styles.blockText}>Attendance marked.</Text>
+    //           <Text style={styles.blockText}>Please wait {blockTime} minute(s).</Text>
+    //         </View>
+    //       )}
+
+    //       <TouchableOpacity
+    //         style={styles.teacherBtn}
+    //         onPress={() => !blocked && navigation.navigate('TeacherLogin')}
+    //         disabled={blocked || loading}
+    //       >
+    //         <Text style={[{ color: 'blue' }, blocked && { opacity: 0.5, color: 'red' }]}>Teacher?</Text>
+    //       </TouchableOpacity>
+
+    //       <Text style={styles.heading}>{isRegister ? 'Register' : 'Login'}</Text>
+    //       {isRegister && (
+
+    //         <TextInput
+    //           editable={!blocked}
+    //           style={styles.input}
+    //           placeholder="Name"
+    //           onChangeText={(text) => handleChange('name', text)}
+    //         />
+
+    //       )}
+    //       <TextInput
+    //         style={styles.input}
+    //         editable={!blocked}
+    //         placeholder="Email"
+    //         keyboardType="email-address"
+    //         autoCapitalize="none"
+    //         onChangeText={(text) => handleChange('email', text)}
+    //       />
+    //       <TextInput
+    //         style={styles.input}
+    //         editable={!blocked}
+    //         placeholder="Password"
+    //         secureTextEntry
+    //         onChangeText={(text) => handleChange('password', text)}
+    //       />
+
+    //       {isRegister && (
+    //         <>
+
+
+
+    //           <TextInput
+    //             editable={!blocked}
+    //             style={styles.input}
+    //             placeholder="Roll No"
+    //             onChangeText={(text) => handleChange('rollNo', text)}
+    //             keyboardType="numeric"
+    //           />
+    //           <View style={styles.dropdownContainer}>
+    //             <Picker
+    //               selectedValue={form.year}
+    //               onValueChange={(value) => handleChange('year', value)}
+    //               enabled={!blocked}
+    //             >
+    //               <Picker.Item label="Select Year" value="" />
+    //               <Picker.Item label="FY" value="FY" />
+    //               <Picker.Item label="SY" value="SY" />
+    //               <Picker.Item label="TY" value="TY" />
+    //             </Picker>
+    //           </View>
+
+    //           <View style={styles.dropdownContainer}>
+    //             <Picker
+    //               selectedValue={form.department}
+    //               onValueChange={(value) => handleChange('department', value)}
+    //               enabled={!blocked}
+    //             >
+    //               <Picker.Item label="Select Department" value="" />
+    //               <Picker.Item label="BSC_CS" value="BSC_CS" />
+    //               <Picker.Item label="BCOM" value="BCOM" />
+    //               <Picker.Item label="BA" value="BA" />
+    //               {/* Add more departments as needed */}
+    //             </Picker>
+    //           </View>
+
+    //           <View style={styles.dropdownContainer}>
+    //             <Picker
+    //               selectedValue={form.division}
+    //               onValueChange={(value) => handleChange('division', value)}
+    //               enabled={!blocked}
+    //             >
+    //               <Picker.Item label="Select Division" value="" />
+    //               <Picker.Item label="A" value="A" />
+    //               <Picker.Item label="B" value="B" />
+    //             </Picker>
+    //           </View>
+
+
+    //         </>
+    //       )}
+
+
+
+    //       <TouchableOpacity style={[styles.btn, blocked && { opacity: 0.5 }]} onPress={handleSubmit} disabled={blocked || loading}>
+    //         {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>{isRegister ? 'Register' : 'Login'}</Text>}
+    //       </TouchableOpacity>
+
+    //       <TouchableOpacity onPress={() => setIsRegister(!isRegister)} disabled={blocked || loading}>
+    //         <Text style={{ color: 'gray', marginTop: 10 }}>
+    //           {isRegister ? 'Already have an account? Login' : 'New here? Register'}
+    //         </Text>
+    //       </TouchableOpacity>
+    //     </ScrollView>
+    //   </KeyboardAvoidingView>
+    // </SafeAreaView>
   );
 }
-
 const styles = StyleSheet.create({
-  container: { flex: 1, justifyContent: 'center', padding: 20 },
-  heading: { fontSize: 28, fontWeight: 'bold', marginBottom: 20, alignSelf: 'center' },
-  input: { borderWidth: 1, borderColor: '#ccc', borderRadius: 8, padding: 10, marginBottom: 12 },
-  btn: { backgroundColor: '#1e90ff', padding: 12, borderRadius: 8, marginTop: 10 },
-  btnText: { color: 'white', fontWeight: 'bold', textAlign: 'center' },
-  teacherBtn: { position: 'absolute', top: 40, right: 20 },
+  container: {
+    flexGrow: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingVertical: 60,
+    paddingHorizontal: 20,
+  },
+  heading: {
+    fontSize: 36,
+    fontWeight: '300',
+    color: '#fff',
+    marginBottom: 20,
+  },
+  input: {
+    backgroundColor: 'rgba(255,255,255,0.2)',
+    borderRadius: 8,
+    width: 260,
+    padding: 12,
+    marginBottom: 12,
+    textAlign: 'center',
+    color: '#fff',
+    fontSize: 16,
+  },
+  btn: {
+    backgroundColor: '#fff',
+    width: 260,
+    padding: 12,
+    borderRadius: 8,
+    marginTop: 10,
+  },
+  btnText: {
+    color: '#53e3a6',
+    fontWeight: 'bold',
+    textAlign: 'center',
+    fontSize: 18,
+  },
+  teacherBtn: {
+    position: 'absolute',
+    top: 40,
+    right: 20,
+    zIndex: 99,
+  },
   warningBox: {
-    marginBottom: 30,
-    backgroundColor: '#ffefef',
+    backgroundColor: '#fff2f2',
     borderWidth: 1,
     borderColor: 'red',
     borderRadius: 10,
     padding: 15,
+    marginBottom: 20,
+    width: '90%',
     alignItems: 'center',
   },
   blockText: {
@@ -238,13 +406,10 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
   },
   dropdownContainer: {
-    borderWidth: 1,
-    borderColor: '#ccc',
+    backgroundColor: 'rgba(255,255,255,0.2)',
     borderRadius: 8,
-    marginBottom: 12,
     overflow: 'hidden',
-
+    marginBottom: 12,
+    width: 260,
   },
-
-
 });

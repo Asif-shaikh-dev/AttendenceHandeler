@@ -3,28 +3,51 @@ const jwt = require("jsonwebtoken");
 const AttendStudent = require("../models/AttendStudent");
 const AttendLog = require("../models/AttendLog");
 const AttendSession = require("../models/AttendSession");
+const TeacherStudentTemplate = require('../models/TeacherStudentTemplate')
 
 const JWT_SECRET = process.env.JWT_SECRET;
 
 // Register Student
 exports.registerStudent = async (req, res) => {
   const { name, email, password, department, division, year, rollNo } = req.body;
+
   try {
+    // Step 1: Check if rollNo exists in template
+    const template = await TeacherStudentTemplate.findOne({ year, division, department });
+    
+    if (!template) {
+      return res.status(404).json({ message: "Student template not found for given year/division/department" });
+    }
+
+    const matchedStudent = template.students.find(
+      (student) => student.rollNo === rollNo 
+    );
+
+    if (!matchedStudent) {
+      return res.status(400).json({ message: "Student does not exist in template" });
+    }
+
+    // Step 2: Check if already registered
     const exists = await AttendStudent.findOne({
       department,
       year,
       $or: [{ email }, { rollNo }]
     });
+
     if (exists) {
       const reason = exists.email === email ? "Email" : "Roll No";
       return res.status(400).json({ message: `${reason} already registered` });
     }
 
+    // Step 3: Register the student
     const hashed = await bcrypt.hash(password, 10);
     const student = new AttendStudent({ name, email, password: hashed, department, division, year, rollNo });
     await student.save();
+
     res.status(201).json({ message: "Registered successfully" });
+
   } catch (err) {
+    console.error("Registration Error:", err);
     res.status(500).json({ message: "Server error" });
   }
 };
@@ -67,11 +90,11 @@ exports.scanQR = async (req, res) => {
       return res.status(403).json({ message: "Scan blocked: wait 30 minutes" });
     }
 
-    const logCount = await AttendLog.countDocuments();
-    if (logCount >= 100) {
-      const oldestLog = await AttendLog.findOne().sort({ createdAt: 1 }); // Oldest first
-      if (oldestLog) await oldestLog.deleteOne(); // Delete the oldest
-    }
+    // const logCount = await AttendLog.countDocuments();
+    // if (logCount >= 100) {
+    //   const oldestLog = await AttendLog.findOne().sort({ createdAt: 1 }); // Oldest first
+    //   if (oldestLog) await oldestLog.deleteOne(); // Delete the oldest
+    // }
 
     // Create attendance log
     const log = new AttendLog({ studentId, sessionId: qrData.sessionId });
@@ -80,21 +103,6 @@ exports.scanQR = async (req, res) => {
     // Update last scan time
     student.lastScanAt = now;
     await student.save();
-
-
-    // const session = await AttendSession.findById(qrData.sessionId);
-    // if (session) {
-    //   await Template.updateOne(
-    //     {
-    //       teacherId: session.teacherId,
-    //       year: student.year,
-    //       division: student.division
-    //     },
-    //     {
-    //       $pull: { students: { rollNo: student.rollNo } }
-    //     }
-    //   );
-    // }
 
     res.json({ message: "Attendance marked successfully" });
   } catch (err) {

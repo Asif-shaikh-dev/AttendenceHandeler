@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { LinearGradient } from 'expo-linear-gradient';
+import AnimatedBubbles from '../components/AnimatedBubbles';
 import {
   View, Text, TextInput, TouchableOpacity, StyleSheet, SafeAreaView,
   ActivityIndicator
@@ -15,7 +17,7 @@ export default function TeacherLogin() {
   const [loading, setLoading] = useState(false);
   const navigation = useNavigation();
 
-const [showPassword, setShowPassword] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
 
 
 
@@ -25,7 +27,7 @@ const [showPassword, setShowPassword] = useState(false);
 
   const handleLogin = async () => {
     if (!email || !password) return showToast('error', 'Enter email and password');
-    if(email === 'asifbhai' && password==='1234'){
+    if (email === 'registernewteacher' && password === 'pjqk8Ucs') {
       navigation.replace('RegisterTeacher');
       return;
     }
@@ -46,92 +48,108 @@ const [showPassword, setShowPassword] = useState(false);
   };
 
   return (
-    <SafeAreaView style={styles.container}>
-      <Text style={styles.heading}>Teacher Login</Text>
+    <LinearGradient
+      colors={['#50a3a2', '#53e3a6']}
+      style={{ flex: 1 }}
+      start={{ x: 0, y: 0 }}
+      end={{ x: 1, y: 1 }}
+    >
+      <AnimatedBubbles />
 
-      <TextInput
-        style={styles.input}
-        placeholder="Email"
-        onChangeText={setEmail}
-        autoCapitalize="none"
-        keyboardType="email-address"
-      />
+      <SafeAreaView style={styles.container}>
+        <Text style={styles.heading}>Teacher Login</Text>
 
-      <View style={styles.passwordContainer}>
         <TextInput
-          style={styles.passwordInput}
-          placeholder="Password"
-          secureTextEntry={!showPassword}
-          textContentType="password"
-          autoComplete="password"
-          onChangeText={setPassword}
+          style={styles.input}
+          placeholder="Email"
+          onChangeText={setEmail}
+          autoCapitalize="none"
+          keyboardType="email-address"
         />
-        <TouchableOpacity onPress={() => setShowPassword(!showPassword)}>
-          <Ionicons
-            name={showPassword ? 'eye-off' : 'eye'}
-            size={22}
-            color="gray"
+
+        <View style={styles.passwordContainer}>
+          <TextInput
+            style={styles.passwordInput}
+            placeholder="Password"
+            secureTextEntry={!showPassword}
+            textContentType="password"
+            autoComplete="password"
+            onChangeText={setPassword}
           />
+          <TouchableOpacity onPress={() => setShowPassword(!showPassword)}>
+            <Ionicons
+              name={showPassword ? 'eye-off' : 'eye'}
+              size={22}
+              color="gray"
+            />
+          </TouchableOpacity>
+        </View>
+
+        <TouchableOpacity
+          style={[styles.btn, loading && { opacity: 0.7 }]}
+          onPress={handleLogin}
+          disabled={loading}
+        >
+          {loading ? (
+            <ActivityIndicator color="#fff" />
+          ) : (
+            <Text style={styles.btnText}>Login</Text>
+          )}
         </TouchableOpacity>
-      </View>
 
-      <TouchableOpacity
-        style={[styles.btn, loading && { opacity: 0.7 }]}
-        onPress={handleLogin}
-        disabled={loading}
-      >
-        {loading ? (
-          <ActivityIndicator color="#fff" />
-        ) : (
-          <Text style={styles.btnText}>Login</Text>
-        )}
-      </TouchableOpacity>
-
-      <TouchableOpacity onPress={() => navigation.goBack()}>
-        <Text style={styles.back}>← Back to student login</Text>
-      </TouchableOpacity>
-    </SafeAreaView>
+        <TouchableOpacity onPress={() => navigation.goBack()}>
+          <Text style={styles.back}>← Back to student login</Text>
+        </TouchableOpacity>
+      </SafeAreaView>
+    </LinearGradient>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, padding: 20, justifyContent: 'center' },
+  container: { flex: 1, padding: 20, justifyContent: 'center',alignItems: 'center'},
   heading: {
     fontSize: 28,
-    fontWeight: 'bold',
+    fontWeight: '300',
     marginBottom: 20,
     alignSelf: 'center',
   },
   input: {
-    borderWidth: 1,
-    borderColor: '#ccc',
-    padding: 10,
+    backgroundColor: 'rgba(255,255,255,0.2)',
     borderRadius: 8,
+    width: 260,
+    padding: 12,
     marginBottom: 12,
+    color: '#fff',
+    fontSize: 16,
   },
   passwordContainer: {
-    flexDirection: 'row',
-    borderWidth: 1,
-    borderColor: '#ccc',
+    backgroundColor: 'rgba(255,255,255,0.2)',
     borderRadius: 8,
-    paddingHorizontal: 10,
-    alignItems: 'center',
+    width: 260,
+    fontSize: 16,
     marginBottom: 12,
+    flexDirection: 'row',
+    paddingHorizontal: 10,
+    color:'#fff',
+    alignItems: 'center',
   },
   passwordInput: {
     flex: 1,
     height: 45,
-    
+    color:'#fff',
   },
   btn: {
-    backgroundColor: '#1e90ff',
+    backgroundColor: '#fff',
+    width: 260,
     padding: 12,
     borderRadius: 8,
+    marginTop: 10,
   },
   btnText: {
-    color: 'white',
+    color: '#53e3a6',
     fontWeight: 'bold',
     textAlign: 'center',
+    fontSize: 18,
   },
   back: {
     color: 'gray',

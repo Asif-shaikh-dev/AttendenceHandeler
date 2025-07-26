@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from 'react';
+import { LinearGradient } from 'expo-linear-gradient';
+import AnimatedBubbles from '../components/AnimatedBubbles'; 
 import {
     View, Text, StyleSheet, SafeAreaView, ActivityIndicator,
     Touchable,
@@ -163,9 +165,17 @@ export default function QRScannerScreen() {
     }
 
     return (
+         <LinearGradient
+            colors={['#50a3a2', '#53e3a6']}
+            style={{ flex: 1 }}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+          >
+                <AnimatedBubbles />
+         
         <SafeAreaView style={styles.container}>
         <TouchableOpacity onPress={() => navigation.navigate('Auth')} style={{ marginBottom: 20 }}>
-          <Text>Click Here Navigate Back</Text>
+          <Text style={{color:"white"}}>Click Here Navigate Back</Text>
         </TouchableOpacity>
             <Text style={styles.text}>Scan QR to Mark Attendance</Text>
 
@@ -189,12 +199,13 @@ export default function QRScannerScreen() {
                 </View>
             )}
         </SafeAreaView>
+        </LinearGradient>
     );
 }
 
 const styles = StyleSheet.create({
-    container: { flex: 1, justifyContent: 'center', alignItems: 'center', backgroundColor: '#fff' },
-    text: { fontSize: 18, marginBottom: 12 },
+    container: { flex: 1, justifyContent: 'center', alignItems: 'center' },
+    text: { fontSize: 18, marginBottom: 12 ,color: 'white'},
     scannerBox: {
         width: 260,
         height: 260,
@@ -244,4 +255,5 @@ const styles = StyleSheet.create({
         color: '#555',
         textAlign: 'center',
     },
+
 });
