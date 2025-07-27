@@ -191,64 +191,6 @@ export default function TeacherHistoryScreen() {
     );
   };
 
-
-  //   const students = getUniqueStudents(); // Your list of students
-  //   const attendanceData = history;       // Sessions and present students
-
-  //   // Build header row from session dates
-  //   const sessionHeaders = attendanceData.map(session =>
-  //     `<th>${session.subject}<br/>${session.date}</th>`
-  //   ).join('');
-
-  //   // Build body rows
-  //   const tableRows = students.map(student => {
-  //     const row = attendanceData.map(session => {
-  //       const isPresent = session.students.some(s => s.rollNo === student.rollNo);
-  //       return `<td style="text-align:center">${isPresent ? 'P' : 'A'}</td>`;
-  //     }).join('');
-
-  //     return `<tr><td>${student.rollNo}</td><td>${student.name}</td>${row}</tr>`;
-  //   }).join('');
-
-  //   const htmlContent = `
-  //   <html>
-  //     <head>
-  //       <style>
-  //         table {
-  //           border-collapse: collapse;
-  //           width: 100%;
-  //           font-family: Arial, sans-serif;
-  //         }
-  //         th, td {
-  //           border: 1px solid #333;
-  //           padding: 8px;
-  //           text-align: left;
-  //         }
-  //         th {
-  //           background-color: #f0f0f0;
-  //         }
-  //       </style>
-  //     </head>
-  //     <body>
-  //       <h2>Attendance Report</h2>
-  //       <table>
-  //         <thead>
-  //           <tr>
-  //             <th>Roll No</th>
-  //             <th>Name</th>
-  //             ${sessionHeaders}
-  //           </tr>
-  //         </thead>
-  //         <tbody>
-  //           ${tableRows}
-  //         </tbody>
-  //       </table>
-  //     </body>
-  //   </html>
-  // `;
-
-  //   await Print.printAsync({ html: htmlContent });
-  // };
   return (
     <SafeAreaView style={styles.container}>
       <Text style={styles.heading}>Print Attendence</Text>
