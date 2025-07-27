@@ -18,13 +18,13 @@ exports.registerStudent = async (req, res) => {
     if (!template) {
       return res.status(404).json({ message: "Student template not found for given year/division/department" });
     }
-
+    // console.log("Template Found:", template);
     const matchedStudent = template.students.find(
-      (student) => student.rollNo === rollNo 
+      (student) => student.rollNo === Number(rollNo) 
     );
-
+    console.log("Matched Student:", matchedStudent);
     if (!matchedStudent) {
-      return res.status(400).json({ message: "Student does not exist in template" });
+      return res.status(400).json({ message: "Student does not exist in template app" });
     }
 
     // Step 2: Check if already registered
