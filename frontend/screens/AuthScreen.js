@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
 import AnimatedBubbles from '../components/AnimatedBubbles'; // ⬅️ adjust path
 import {
@@ -11,18 +11,35 @@ import axios from '../config/api';
 import Toast from 'react-native-toast-message';
 import { Picker } from '@react-native-picker/picker';
 import { useNavigation } from '@react-navigation/native';
+import { Animated } from 'react-native';
+
 
 export default function AuthScreen() {
   const navigation = useNavigation();
   const [blocked, setBlocked] = useState(false);
   const [blockTime, setBlockTime] = useState(null);
   const [loading, setLoading] = useState(false);
+  const widthAnim = useRef(new Animated.Value(270)).current; // initial width
+  const [isFocused, setIsFocused] = useState(false);
+  const nameWidth = useRef(new Animated.Value(260)).current;
+  const emailWidth = useRef(new Animated.Value(260)).current;
+  const passwordWidth = useRef(new Animated.Value(260)).current;
+  const rollWidth = useRef(new Animated.Value(260)).current;
+
+  const animateWidth = (anim, toValue) => {
+    Animated.timing(anim, {
+      toValue,
+      duration: 300,
+      useNativeDriver: false,
+    }).start();
+  };
 
   const [isRegister, setIsRegister] = useState(false);
   const [form, setForm] = useState({
     name: '', email: '', password: '',
     department: '', division: '', class: '', rollNo: ''
   });
+
 
   const handleChange = (field, value) => {
     setForm({ ...form, [field]: value });
@@ -128,43 +145,61 @@ export default function AuthScreen() {
 
             <Text style={styles.heading}>{isRegister ? 'Register' : 'Login'}</Text>
             {isRegister && (
+              <Animated.View style={{ width: nameWidth }}>
+                <TextInput
+                  editable={!blocked}
+                  style={styles.input}
+                  placeholder="Name"
+                  onChangeText={(text) => handleChange('name', text)}
+                  onFocus={() => animateWidth(nameWidth, 320)}
+                  onBlur={() => animateWidth(nameWidth, 260)}
+                />
+              </Animated.View>
 
-              <TextInput
-                editable={!blocked}
-                style={styles.input}
-                placeholder="Name"
-                onChangeText={(text) => handleChange('name', text)}
-              />
+
 
             )}
-            <TextInput
-              style={styles.input}
-              editable={!blocked}
-              placeholder="Email"
-              keyboardType="email-address"
-              autoCapitalize="none"
-              onChangeText={(text) => handleChange('email', text)}
-            />
-            <TextInput
-              style={styles.input}
-              editable={!blocked}
-              placeholder="Password"
-              secureTextEntry
-              onChangeText={(text) => handleChange('password', text)}
-            />
+            <Animated.View style={{ width: emailWidth }}>
+              <TextInput
+                style={styles.input}
+                editable={!blocked}
+                placeholder="Email"
+                keyboardType="email-address"
+                autoCapitalize="none"
+                onChangeText={(text) => handleChange('email', text)}
+                onFocus={() => animateWidth(emailWidth, 320)}
+                onBlur={() => animateWidth(emailWidth, 260)}
+              />
+            </Animated.View>
+
+            <Animated.View style={{ width: passwordWidth }}>
+              <TextInput
+                style={styles.input}
+                editable={!blocked}
+                placeholder="Password"
+                secureTextEntry
+                onChangeText={(text) => handleChange('password', text)}
+                onFocus={() => animateWidth(passwordWidth, 320)}
+                onBlur={() => animateWidth(passwordWidth, 260)}
+              />
+            </Animated.View>
 
             {isRegister && (
               <>
 
 
+                <Animated.View style={{ width: rollWidth }}>
+                  <TextInput
+                    editable={!blocked}
+                    style={styles.input}
+                    placeholder="Roll No"
+                    onChangeText={(text) => handleChange('rollNo', text)}
+                    keyboardType="numeric"
+                    onFocus={() => animateWidth(rollWidth, 320)}
+                    onBlur={() => animateWidth(rollWidth, 260)}
+                  />
+                </Animated.View>
 
-                <TextInput
-                  editable={!blocked}
-                  style={styles.input}
-                  placeholder="Roll No"
-                  onChangeText={(text) => handleChange('rollNo', text)}
-                  keyboardType="numeric"
-                />
                 <View style={styles.dropdownContainer}>
                   <Picker
                     selectedValue={form.year}
@@ -364,7 +399,6 @@ const styles = StyleSheet.create({
   input: {
     backgroundColor: 'rgba(255,255,255,0.2)',
     borderRadius: 8,
-    width: 260,
     padding: 12,
     marginBottom: 12,
     textAlign: 'center',
