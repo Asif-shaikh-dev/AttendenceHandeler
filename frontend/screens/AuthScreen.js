@@ -22,10 +22,10 @@ export default function AuthScreen() {
   const widthAnim = useRef(new Animated.Value(270)).current; // initial width
   const [isFocused, setIsFocused] = useState(false);
   const nameWidth = useRef(new Animated.Value(260)).current;
+  const rollWidth = useRef(new Animated.Value(260)).current;
   const emailWidth = useRef(new Animated.Value(260)).current;
   const passwordWidth = useRef(new Animated.Value(260)).current;
-  const rollWidth = useRef(new Animated.Value(260)).current;
-
+  
   const animateWidth = (anim, toValue) => {
     Animated.timing(anim, {
       toValue,
@@ -151,8 +151,8 @@ export default function AuthScreen() {
                   style={styles.input}
                   placeholder="Name"
                   onChangeText={(text) => handleChange('name', text)}
-                  onFocus={() => animateWidth(nameWidth, 280)}
-                  onBlur={() => animateWidth(nameWidth, 260)}
+                  // onFocus={() => animateWidth(nameWidth, 280)}
+                  // onBlur={() => animateWidth(nameWidth, 260)}
                 />
               </Animated.View>
 
@@ -167,8 +167,8 @@ export default function AuthScreen() {
                 keyboardType="email-address"
                 autoCapitalize="none"
                 onChangeText={(text) => handleChange('email', text)}
-                onFocus={() => animateWidth(emailWidth, 280)}
-                onBlur={() => animateWidth(emailWidth, 260)}
+                // onFocus={() => animateWidth(emailWidth, 280)}
+                // onBlur={() => animateWidth(emailWidth, 260)}
               />
             </Animated.View>
 
@@ -179,8 +179,8 @@ export default function AuthScreen() {
                 placeholder="Password"
                 secureTextEntry
                 onChangeText={(text) => handleChange('password', text)}
-                onFocus={() => animateWidth(passwordWidth, 280)}
-                onBlur={() => animateWidth(passwordWidth, 260)}
+                // onFocus={() => animateWidth(passwordWidth, 280)}
+                // onBlur={() => animateWidth(passwordWidth, 260)}
               />
             </Animated.View>
 
@@ -195,8 +195,8 @@ export default function AuthScreen() {
                     placeholder="Roll No"
                     onChangeText={(text) => handleChange('rollNo', text)}
                     keyboardType="numeric"
-                    onFocus={() => animateWidth(rollWidth, 280)}
-                    onBlur={() => animateWidth(rollWidth, 260)}
+                    // onFocus={() => animateWidth(rollWidth, 280)}
+                    // onBlur={() => animateWidth(rollWidth, 260)}
                   />
                 </Animated.View>
 
