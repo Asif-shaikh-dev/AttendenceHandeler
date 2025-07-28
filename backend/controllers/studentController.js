@@ -22,9 +22,9 @@ exports.registerStudent = async (req, res) => {
     const matchedStudent = template.students.find(
       (student) => student.rollNo === Number(rollNo) 
     );
-    console.log("Matched Student:", matchedStudent);
+    // console.log("Matched Student:", matchedStudent);
     if (!matchedStudent) {
-      return res.status(400).json({ message: "Student does not exist in template app" });
+      return res.status(400).json({ message: "RollNo does not exist!" });
     }
 
     // Step 2: Check if already registered
