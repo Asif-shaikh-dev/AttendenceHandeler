@@ -9,13 +9,13 @@ app.use(cors());
 app.use(express.json());
 
 // Add these before your routes
-app.get("/", (req, res) => {
-  res.send("Backend is live!");
-});
+// app.get("/", (req, res) => {
+//   res.send("Backend is live!");
+// });
 
-app.get("/health", (req, res) => {
-  res.status(200).send("OK");
-});
+// app.get("/health", (req, res) => {
+//   res.status(200).send("OK");
+// });
 
 // Routes
 
