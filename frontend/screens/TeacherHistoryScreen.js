@@ -17,6 +17,7 @@ export default function TeacherHistoryScreen() {
   const [printMode, setPrintMode] = useState(false);
 
   const fetchHistory = async () => {
+
     try {
       setLoading(true);
 
@@ -27,24 +28,29 @@ export default function TeacherHistoryScreen() {
         `/teachers/history/${teacher.teacherId}?division=${division}&year=${teacher.year}`
       );
       const rawHistory = res.data.history || [];
-
+      // console.log(rawHistory.length);
       let templateRes;
       try {
         templateRes = await axios.get(
           `/students/template?division=${division}&year=${teacher.year}`
         );
+
       } catch (err) {
         console.log('Error fetching template students:', err);
       }
 
       const templateStudents = templateRes?.data?.students || [];
+      // console.log('Template Students:', templateStudents);
+      //prints Template Students: [{"_id": "6887b686cd2bd5ace24c8c4d", "name": "salmanbhai", "rollNo": 200}]
 
       const mergedHistory = rawHistory.map(session => {
-        const presentRollNos = session.students.map(s => s.rollNo);
+        const presentRollNos = session.students.map(s => s.rollNo.toString());
 
         const missingStudents = templateStudents.filter(
-          tmpl => !presentRollNos.includes(tmpl.rollNo)
+          tmpl => !presentRollNos.includes(tmpl.rollNo.toString())
         );
+
+        // console.log('Missing Students:', missingStudents);
 
         const extraAbsent = missingStudents.map(ms => ({
           name: ms.name,
@@ -53,8 +59,9 @@ export default function TeacherHistoryScreen() {
         }));
 
         const fullStudentList = [...session.students, ...extraAbsent].sort(
-          (a, b) => parseInt(a.rollNo || '0') - parseInt(b.rollNo || '0')
+          (a, b) => parseInt(a.rollNo.toString()) - parseInt(b.rollNo.toString())
         );
+        
 
         return {
           ...session,
@@ -197,21 +204,21 @@ export default function TeacherHistoryScreen() {
 
       {/* Division Switcher */}
       <View style={styles.divSwitch}>
-       
 
-          <TouchableOpacity
-            style={[styles.divBtn, division === 'A' && styles.activeDiv]}
-            onPress={() => setDivision('A')}
-          >
-            <Text>Div A</Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={[styles.divBtn, division === 'B' && styles.activeDiv]}
-            onPress={() => setDivision('B')}
-          >
-            <Text>Div B</Text>
-          </TouchableOpacity>
-   
+
+        <TouchableOpacity
+          style={[styles.divBtn, division === 'A' && styles.activeDiv]}
+          onPress={() => setDivision('A')}
+        >
+          <Text>Div A</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.divBtn, division === 'B' && styles.activeDiv]}
+          onPress={() => setDivision('B')}
+        >
+          <Text>Div B</Text>
+        </TouchableOpacity>
+
 
       </View>
 

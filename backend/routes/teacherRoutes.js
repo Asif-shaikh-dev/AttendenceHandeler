@@ -89,6 +89,7 @@ router.get('/history/:teacherId', async (req, res) => {
         presentCount: list.filter(s => s.status === 'P').length,
         total: list.length,
       });
+      // console.log(list)
     }
 
     res.json({ teacher: teacher.name, subject: teacher.subject, history });
@@ -187,19 +188,6 @@ router.get('/validate-session/:sessionId', async (req, res) => {
 // });
 
 
-
-
-router.get('/:id', async (req, res) => {
-  try {
-    const teacher = await AttendTeacher.findById(req.params.id);
-    if (!teacher) return res.status(404).json({ message: "Teacher not found" });
-    res.json(teacher);
-  } catch (err) {
-    res.status(500).json({ message: "Error fetching teacher" });
-  }
-});
-
-
 // POST /teachers/register-template-student
 router.post("/register-template-student", async (req, res) => {
   const { teacherId, year, division, department, name, rollNo } = req.body;
@@ -224,6 +212,19 @@ router.post("/register-template-student", async (req, res) => {
     res.status(500).json({ message: "Server error" });
   }
 });
+
+router.get('/:id', async (req, res) => {
+  try {
+    const teacher = await AttendTeacher.findById(req.params.id);
+    if (!teacher) return res.status(404).json({ message: "Teacher not found" });
+    res.json(teacher);
+  } catch (err) {
+    res.status(500).json({ message: "Error fetching teacher" });
+  }
+});
+
+
+
 
 
 module.exports = router;

@@ -25,7 +25,7 @@ export default function AuthScreen() {
   const rollWidth = useRef(new Animated.Value(260)).current;
   const emailWidth = useRef(new Animated.Value(260)).current;
   const passwordWidth = useRef(new Animated.Value(260)).current;
-  
+
   const animateWidth = (anim, toValue) => {
     Animated.timing(anim, {
       toValue,
@@ -118,7 +118,7 @@ export default function AuthScreen() {
       end={{ x: 1, y: 1 }}
     >
       <AnimatedBubbles />
-      <SafeAreaView style={{ flex: 1 }}>
+      <SafeAreaView style={{flex:1}}>
         <KeyboardAvoidingView
           style={{ flex: 1 }}
           behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
@@ -140,7 +140,7 @@ export default function AuthScreen() {
               onPress={() => !blocked && navigation.navigate('TeacherLogin')}
               disabled={blocked || loading}
             >
-              <Text style={[{ color: 'blue' }, blocked && { opacity: 0.5, color: 'red' }]}>Teacher?</Text>
+              <Text style={[{ color: 'white' }, blocked && { opacity: 0.5, color: 'red' }]}>Teacher?</Text>
             </TouchableOpacity>
 
             <Text style={styles.heading}>{isRegister ? 'Register' : 'Login'}</Text>
@@ -246,7 +246,7 @@ export default function AuthScreen() {
 
 
             <TouchableOpacity style={[styles.btn, blocked && { opacity: 0.5 }]} onPress={handleSubmit} disabled={blocked || loading}>
-              {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>{isRegister ? 'Register' : 'Login'}</Text>}
+              {loading ? <ActivityIndicator color="green" /> : <Text style={styles.btnText}>{isRegister ? 'Register' : 'Login'}</Text>}
             </TouchableOpacity>
 
             <TouchableOpacity onPress={() => setIsRegister(!isRegister)} disabled={blocked || loading}>
@@ -259,127 +259,7 @@ export default function AuthScreen() {
       </SafeAreaView>
     </LinearGradient>
   </>
-    // <SafeAreaView style={{ flex: 1 }}>
-    //   <KeyboardAvoidingView
-    //     style={{ flex: 1 }}
-    //     behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-    //     keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 20}
-    //   >
-    //     <ScrollView
-    //       contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', padding: 20 }}
-    //       keyboardShouldPersistTaps="handled"
-    //     >
-    //       {blocked && (
-    //         <View style={styles.warningBox}>
-    //           <Text style={styles.blockText}>Attendance marked.</Text>
-    //           <Text style={styles.blockText}>Please wait {blockTime} minute(s).</Text>
-    //         </View>
-    //       )}
 
-    //       <TouchableOpacity
-    //         style={styles.teacherBtn}
-    //         onPress={() => !blocked && navigation.navigate('TeacherLogin')}
-    //         disabled={blocked || loading}
-    //       >
-    //         <Text style={[{ color: 'blue' }, blocked && { opacity: 0.5, color: 'red' }]}>Teacher?</Text>
-    //       </TouchableOpacity>
-
-    //       <Text style={styles.heading}>{isRegister ? 'Register' : 'Login'}</Text>
-    //       {isRegister && (
-
-    //         <TextInput
-    //           editable={!blocked}
-    //           style={styles.input}
-    //           placeholder="Name"
-    //           onChangeText={(text) => handleChange('name', text)}
-    //         />
-
-    //       )}
-    //       <TextInput
-    //         style={styles.input}
-    //         editable={!blocked}
-    //         placeholder="Email"
-    //         keyboardType="email-address"
-    //         autoCapitalize="none"
-    //         onChangeText={(text) => handleChange('email', text)}
-    //       />
-    //       <TextInput
-    //         style={styles.input}
-    //         editable={!blocked}
-    //         placeholder="Password"
-    //         secureTextEntry
-    //         onChangeText={(text) => handleChange('password', text)}
-    //       />
-
-    //       {isRegister && (
-    //         <>
-
-
-
-    //           <TextInput
-    //             editable={!blocked}
-    //             style={styles.input}
-    //             placeholder="Roll No"
-    //             onChangeText={(text) => handleChange('rollNo', text)}
-    //             keyboardType="numeric"
-    //           />
-    //           <View style={styles.dropdownContainer}>
-    //             <Picker
-    //               selectedValue={form.year}
-    //               onValueChange={(value) => handleChange('year', value)}
-    //               enabled={!blocked}
-    //             >
-    //               <Picker.Item label="Select Year" value="" />
-    //               <Picker.Item label="FY" value="FY" />
-    //               <Picker.Item label="SY" value="SY" />
-    //               <Picker.Item label="TY" value="TY" />
-    //             </Picker>
-    //           </View>
-
-    //           <View style={styles.dropdownContainer}>
-    //             <Picker
-    //               selectedValue={form.department}
-    //               onValueChange={(value) => handleChange('department', value)}
-    //               enabled={!blocked}
-    //             >
-    //               <Picker.Item label="Select Department" value="" />
-    //               <Picker.Item label="BSC_CS" value="BSC_CS" />
-    //               <Picker.Item label="BCOM" value="BCOM" />
-    //               <Picker.Item label="BA" value="BA" />
-    //               {/* Add more departments as needed */}
-    //             </Picker>
-    //           </View>
-
-    //           <View style={styles.dropdownContainer}>
-    //             <Picker
-    //               selectedValue={form.division}
-    //               onValueChange={(value) => handleChange('division', value)}
-    //               enabled={!blocked}
-    //             >
-    //               <Picker.Item label="Select Division" value="" />
-    //               <Picker.Item label="A" value="A" />
-    //               <Picker.Item label="B" value="B" />
-    //             </Picker>
-    //           </View>
-
-
-    //         </>
-    //       )}
-
-
-
-    //       <TouchableOpacity style={[styles.btn, blocked && { opacity: 0.5 }]} onPress={handleSubmit} disabled={blocked || loading}>
-    //         {loading ? <ActivityIndicator color="#fff" /> : <Text style={styles.btnText}>{isRegister ? 'Register' : 'Login'}</Text>}
-    //       </TouchableOpacity>
-
-    //       <TouchableOpacity onPress={() => setIsRegister(!isRegister)} disabled={blocked || loading}>
-    //         <Text style={{ color: 'gray', marginTop: 10 }}>
-    //           {isRegister ? 'Already have an account? Login' : 'New here? Register'}
-    //         </Text>
-    //       </TouchableOpacity>
-    //     </ScrollView>
-    //   </KeyboardAvoidingView>
-    // </SafeAreaView>
   );
 }
 const styles = StyleSheet.create({
@@ -389,6 +269,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 60,
     paddingHorizontal: 20,
+    
   },
   heading: {
     fontSize: 36,
@@ -401,7 +282,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     padding: 12,
     marginBottom: 12,
-    textAlign: 'center',
+    textAlign: 'start',
     color: '#fff',
     fontSize: 16,
   },

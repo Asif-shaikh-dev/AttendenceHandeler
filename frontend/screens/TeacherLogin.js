@@ -91,7 +91,7 @@ export default function TeacherLogin() {
           disabled={loading}
         >
           {loading ? (
-            <ActivityIndicator color="#fff" />
+            <ActivityIndicator color="green" />
           ) : (
             <Text style={styles.btnText}>Login</Text>
           )}
