@@ -46,35 +46,55 @@ router.get('/history/:teacherId', async (req, res) => {
   try {
     const { teacherId } = req.params;
     const { division } = req.query;
+    // console.log(division,teacherId)
+    if (!teacherId) {
+      return res.status(400).json({ message: 'Missing teacherId in URL params' });
+    }
 
+    // ✅ Step 1: Fetch teacher details
     const teacher = await AttendTeacher.findOne({ teacherId });
-    if (!teacher) return res.status(404).json({ message: 'Teacher not found' });
+    if (!teacher) {
+      return res.status(404).json({ message: 'Teacher not found' });
+    }
 
+    // ✅ Step 2: Calculate 30-day range
     const fromDate = new Date();
     fromDate.setDate(fromDate.getDate() - 30);
 
+    // ✅ Step 3: Build session query
     const sessionQuery = {
       teacherId,
-      date: { $gte: fromDate.toISOString().slice(0, 10) }, // filtering last 30 days
-      year: teacher.year // ✅ filter by teacher's year
+      date: { $gte: fromDate.toISOString().slice(0, 10) }, // Only past 30 days
+      year: teacher.year,
     };
     if (division) sessionQuery.division = division;
+    // console.log("session qwery: ",sessionQuery)
 
     const sessions = await AttendSession.find(sessionQuery).sort({ date: -1 });
+    // console.log(sessions)
+    // ✅ Step 4: If no sessions found
+    if (!sessions.length) {
+      return res.json({
+        teacher: teacher.name,
+        subject: teacher.subject,
+        history: [],
+        message: 'No sessions found in the last 30 days.',
+      });
+    }
 
     const history = [];
 
+    // ✅ Step 5: Loop through sessions and fetch logs
     for (const session of sessions) {
       const logs = await AttendLog.find({ sessionId: session._id });
-      const presentIds = logs.map(l => l.studentId);
+      const presentIds = logs.map((l) => l.studentId);
 
-      // ✅ Fetch only students of matching division AND year
       const students = await AttendStudent.find({
         division: session.division,
-        year: teacher.year
+        year: teacher.year,
       });
 
-      const list = students.map(s => ({
+      const list = students.map((s) => ({
         name: s.name,
         rollNo: s.rollNo,
         status: presentIds.includes(s._id.toString()) ? 'P' : 'A',
@@ -86,18 +106,23 @@ router.get('/history/:teacherId', async (req, res) => {
         subject: session.subject,
         division: session.division,
         students: list,
-        presentCount: list.filter(s => s.status === 'P').length,
+        presentCount: list.filter((s) => s.status === 'P').length,
         total: list.length,
       });
-      // console.log(list)
     }
 
-    res.json({ teacher: teacher.name, subject: teacher.subject, history });
+    res.json({
+      teacher: teacher.name,
+      subject: teacher.subject,
+      history,
+    });
+
   } catch (err) {
-    console.error('History route error:', err);
-    res.status(500).json({ message: 'Server error' });
+    console.error('📛 History route error:', err);
+    res.status(500).json({ message: 'Server error while fetching history' });
   }
 });
+
 
 
 

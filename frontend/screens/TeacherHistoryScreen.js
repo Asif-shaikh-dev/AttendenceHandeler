@@ -36,15 +36,32 @@ export default function TeacherHistoryScreen() {
 
     try {
       setLoading(true);
-
       const info = await AsyncStorage.getItem('teacherInfo');
-      const teacher = JSON.parse(info);
 
-      const res = await axios.get(
-        `/teachers/history/${teacher.teacherId}?division=${division}&year=${teacher.year}`
-      );
+      if (!info) {
+        console.log("No teacher info found in storage");
+        return Toast.show({ type: 'error', text1: 'Please login again (teacher info missing)' });
+      }
+      
+      let teacher;
+      
+
+        teacher = JSON.parse(info);
+    
+      
+
+      let res;
+      try {
+        res = await axios.get(
+          `/teachers/history/${teacher.teacherId}?division=${division}&year=${teacher.year}`
+        );
+        // console.log(teacher.year)
+
+      } catch (err) {
+        console.log('Error teacher info baba:', err.message);
+      }
+
       const rawHistory = res.data.history || [];
-      // console.log(rawHistory.length);
       let templateRes;
       try {
         templateRes = await axios.get(
@@ -61,33 +78,30 @@ export default function TeacherHistoryScreen() {
 
       const mergedHistory = rawHistory.map(session => {
         const presentRollNos = session.students.map(s => s.rollNo.toString());
-
         const missingStudents = templateStudents.filter(
           tmpl => !presentRollNos.includes(tmpl.rollNo.toString())
         );
-
-        // console.log('Missing Students:', missingStudents);
-
         const extraAbsent = missingStudents.map(ms => ({
           name: ms.name,
           rollNo: ms.rollNo,
           status: 'A',
         }));
-
         const fullStudentList = [...session.students, ...extraAbsent].sort(
           (a, b) => parseInt(a.rollNo.toString()) - parseInt(b.rollNo.toString())
         );
-
 
         return {
           ...session,
           students: fullStudentList,
           presentCount: fullStudentList.filter(s => s.status === 'P').length,
           total: fullStudentList.length,
+          subject: session.subject || 'Unknown',
         };
       });
 
       setHistory(mergedHistory);
+
+
       const initialCounts = {};
       mergedHistory.forEach((session, idx) => {
         initialCounts[idx] = 20; // Start with 20 students shown per session
@@ -103,6 +117,7 @@ export default function TeacherHistoryScreen() {
   };
 
   const printTableHTML = async (students, sessions, subject) => {
+    students.sort((a, b) => a.rollNo - b.rollNo);
     const html = `
     <html>
       <head>
@@ -166,11 +181,11 @@ export default function TeacherHistoryScreen() {
                 <td>${student.rollNo}</td>
                 <td>${student.name}</td>
                 ${sessions.map(s => {
-                  const entry = s.students?.find(stu => stu.rollNo === student.rollNo);
-                  const status = entry?.status || 'A';
-                  const className = status === 'P' ? 'present' : 'absent';
-                  return `<td class="${className}">${status}</td>`;
-                }).join('')}
+      const entry = s.students?.find(stu => stu.rollNo === student.rollNo);
+      const status = entry?.status || 'A';
+      const className = status === 'P' ? 'present' : 'absent';
+      return `<td class="${className}">${status}</td>`;
+    }).join('')}
               </tr>
             `).join('')}
           </tbody>
@@ -178,7 +193,7 @@ export default function TeacherHistoryScreen() {
       </body>
     </html>
   `;
-  
+
 
     try {
       const path = FileSystem.documentDirectory + 'attendance.html';
@@ -190,8 +205,9 @@ export default function TeacherHistoryScreen() {
   };
 
 
-
+  
   useEffect(() => {
+    // console.log(division)
     fetchHistory();
   }, [division]);
 
@@ -286,10 +302,16 @@ export default function TeacherHistoryScreen() {
           <Text style={{ color: 'white' }}>{printMode ? 'Back to View' : 'Show Printable Table'}</Text>
         </TouchableOpacity>
       </View>
-      {printMode && <Button title="Print Attendance" onPress={() => printTableHTML(getUniqueStudents(), history, history[0]?.subject)} />
 
+      {printMode && history.length > 0 && (
+        <Button
+          title="Print Attendance"
+          onPress={() =>
+            printTableHTML(getUniqueStudents(), history, history[0]?.subject || 'Unknown Subject')
+          }
+        />
+      )}
 
-      }
       {loading ? (
         <ActivityIndicator size="large" color="blue" />
       ) : printMode ? (
