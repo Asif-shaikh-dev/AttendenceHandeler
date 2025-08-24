@@ -35,6 +35,18 @@
       "eas": {
         "projectId": "34a876c0-ecad-41dc-ad97-06ee0cd6b81e"
       }
-    }
+    },
+    "plugins": [
+      [
+        
+          "expo-camera",
+          {
+            "cameraPermission": "Allow $(PRODUCT_NAME) to access your camera",
+            "microphonePermission": "Allow $(PRODUCT_NAME) to access your microphone",
+            "recordAudioAndroid": true
+          }
+        
+      ]
+    ]
   }
 }

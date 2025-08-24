@@ -23,7 +23,8 @@ exports.loginTeacher = async (req, res) => {
 };
 
 exports.generateQR = async (req, res) => {
-  const { teacherId, subject, division,year } = req.body;
+  const { teacherId, subject, division,year,teacherLocation } = req.body;
+  // console.log(teacherLocation)
   const date = new Date().toISOString().slice(0, 10); // YYYY-MM-DD
 
   try {
@@ -31,7 +32,8 @@ exports.generateQR = async (req, res) => {
 
     if (!session) {
       const qrHash = `${teacherId}_${subject}_${division}_${date}_${year}`;
-      session = new AttendSession({ teacherId, division, subject, date, qrHash,year });
+      session = new AttendSession({ teacherId, division, subject, date, qrHash,year,teacherLocation });
+      console.log("Creating new session:", session);
       await session.save();
     }
 

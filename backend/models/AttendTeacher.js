@@ -16,6 +16,10 @@ const teacherSchema = new mongoose.Schema({
     type: Boolean,
     default: false,
   },
+  presentyActivatedAt: {
+    type: Date,
+    default: null,
+  },
 });
 
 module.exports = mongoose.model("AttendTeacher", teacherSchema);

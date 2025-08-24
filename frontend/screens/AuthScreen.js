@@ -12,7 +12,8 @@ import Toast from 'react-native-toast-message';
 import { Picker } from '@react-native-picker/picker';
 import { useNavigation } from '@react-navigation/native';
 import { Animated } from 'react-native';
-
+import * as Application from 'expo-application';
+import * as Device from 'expo-device';
 
 export default function AuthScreen() {
   const navigation = useNavigation();
@@ -25,6 +26,40 @@ export default function AuthScreen() {
   const rollWidth = useRef(new Animated.Value(260)).current;
   const emailWidth = useRef(new Animated.Value(260)).current;
   const passwordWidth = useRef(new Animated.Value(260)).current;
+
+  const getDeviceId = async () => {
+    try {
+      // Try to get existing device ID
+      let deviceId = await AsyncStorage.getItem('deviceId');
+      
+      if (!deviceId) {
+        // Generate new device ID
+        const androidId = await Application.getAndroidId();
+        const installationId = Application.getInstallationIdAsync ? 
+          await Application.getInstallationIdAsync() : null;
+        
+        deviceId = androidId || installationId || 
+          `${Device.modelName}-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+        
+        await AsyncStorage.setItem('deviceId', deviceId);
+      }
+      
+      return deviceId;
+    } catch (error) {
+      console.error('Error getting device ID:', error);
+      // Fallback device ID
+      return `fallback-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
+    }
+  };
+
+  const getDeviceInfo = () => ({
+    deviceName: Device.deviceName,
+    platform: Device.osName,
+    osVersion: Device.osVersion,
+    modelName: Device.modelName,
+    brand: Device.brand,
+    appVersion: Application.nativeApplicationVersion
+  });
 
   const animateWidth = (anim, toValue) => {
     Animated.timing(anim, {
@@ -78,14 +113,24 @@ export default function AuthScreen() {
     }
     setLoading(true);
     try {
+      const deviceId = await getDeviceId();
+    const deviceInfo = getDeviceInfo();
       if (isRegister) {
-        await axios.post('/students/register', form);
+        await axios.post('/students/register',{
+          ...form,       // all form fields
+          deviceId,      // add device ID
+          deviceInfo,    // add device info
+        });
         showToast('success', 'Registered! Now login');
         setIsRegister(false);
       } else {
+        const deviceId = await getDeviceId();
+        const deviceInfo = getDeviceInfo();
         const res = await axios.post('/students/login', {
           email: form.email,
           password: form.password,
+          deviceId,      // add device ID
+          deviceInfo,    // add device info
         });
 
         const blockedUntil = await AsyncStorage.getItem('blockedUntil');
@@ -99,7 +144,7 @@ export default function AuthScreen() {
         await AsyncStorage.setItem('studentId', res.data.student._id);
 
         showToast('success', 'Login successful');
-        navigation.replace('QRScanner');
+        navigation.replace('SelectClass');
       }
     } catch (err) {
       const msg = err?.response?.data?.message || 'Error occurred';

@@ -92,13 +92,18 @@ router.get('/history/:teacherId', async (req, res) => {
       const students = await AttendStudent.find({
         division: session.division,
         year: teacher.year,
-      });
-
-      const list = students.map((s) => ({
+      }) || [];
+      
+      if (!students.length) {
+        console.warn(`⚠️ No students found for division=${session.division}, year=${teacher.year}`);
+      }
+      
+      const list = (students || []).map((s) => ({
         name: s.name,
         rollNo: s.rollNo,
         status: presentIds.includes(s._id.toString()) ? 'P' : 'A',
       }));
+      
 
       history.push({
         sessionId: session._id,
@@ -118,9 +123,10 @@ router.get('/history/:teacherId', async (req, res) => {
     });
 
   } catch (err) {
-    console.error('📛 History route error:', err);
-    res.status(500).json({ message: 'Server error while fetching history' });
+    console.error('📛 History route error:', err.message, err.stack);
+    res.status(500).json({ error: err.message, stack: err.stack });
   }
+  
 });
 
 
@@ -133,16 +139,85 @@ router.post('/toggle-presenty', async (req, res) => {
   try {
     const teacher = await AttendTeacher.findOne({ teacherId });
     if (!teacher) return res.status(404).json({ error: 'Teacher not found' });
-    
-    console.log(active)
+
+    // Check if presenty should be auto-deactivated (10 minutes = 600000ms)
+    if (teacher.presentyActive && teacher.presentyActivatedAt) {
+      const timeDiff = Date.now() - teacher.presentyActivatedAt.getTime();
+      if (timeDiff > 600000) { // 10 minutes
+        teacher.presentyActive = false;
+        teacher.presentyActivatedAt = null;
+        await teacher.save();
+      }
+    }
+
+    // Update presenty status
     teacher.presentyActive = active;
+    teacher.presentyActivatedAt = active ? new Date() : null;
     await teacher.save();
 
-    res.json({ success: true, message: `Presenty ${active ? 'activated' : 'deactivated'}` });
+    res.json({ 
+      success: true, 
+      message: `Presenty ${active ? 'activated' : 'deactivated'}`,
+      presentyActive: teacher.presentyActive 
+    });
   } catch (err) {
+    console.error('Toggle presenty error:', err);
     res.status(500).json({ error: 'Server error' });
   }
 });
+
+// Add this route to check current presenty status
+router.get('/presenty-status/:teacherId', async (req, res) => {
+  const { teacherId } = req.params;
+
+  try {
+    const teacher = await AttendTeacher.findOne({ teacherId });
+    if (!teacher) return res.status(404).json({ error: 'Teacher not found' });
+
+    // Check if presenty should be auto-deactivated
+    if (teacher.presentyActive && teacher.presentyActivatedAt) {
+      const timeDiff = Date.now() - teacher.presentyActivatedAt.getTime();
+      if (timeDiff > 600000) { // 10 minutes
+        teacher.presentyActive = false;
+        teacher.presentyActivatedAt = null;
+        await teacher.save();
+      }
+    }
+
+    res.json({ 
+      presentyActive: teacher.presentyActive,
+      activatedAt: teacher.presentyActivatedAt 
+    });
+  } catch (err) {
+    console.error('Get presenty status error:', err);
+    res.status(500).json({ error: 'Server error' });
+  }
+});
+
+// Optional: Add a cleanup job that runs periodically to deactivate expired presenty sessions
+const cleanupExpiredPresenty = async () => {
+  try {
+    const tenMinutesAgo = new Date(Date.now() - 600000);
+    
+    await AttendTeacher.updateMany(
+      {
+        presentyActive: true,
+        presentyActivatedAt: { $lt: tenMinutesAgo }
+      },
+      {
+        presentyActive: false,
+        presentyActivatedAt: null
+      }
+    );
+    
+    console.log('Expired presenty sessions cleaned up');
+  } catch (err) {
+    console.error('Cleanup error:', err);
+  }
+};
+
+// Run cleanup every 5 minutes
+setInterval(cleanupExpiredPresenty, 300000);
 
 // GET /teachers/:teacherId
 router.get('/:teacherId', async (req, res) => {
@@ -152,22 +227,113 @@ router.get('/:teacherId', async (req, res) => {
 });
 
 // ✅ GET /teachers/validate-session/:sessionId
+// Updated validate-session route with server-side distance verification
 router.get('/validate-session/:sessionId', async (req, res) => {
   try {
+    const { studentLat, studentLng } = req.query; // Get student location from query params
+    // console.log(`Validating session ${req.params.sessionId} with student location: ${studentLat}, ${studentLng}`);
     const session = await AttendSession.findById(req.params.sessionId);
     if (!session) return res.status(404).json({ error: 'Session not found' });
 
     const teacher = await AttendTeacher.findOne({ teacherId: session.teacherId });
     if (!teacher) return res.status(404).json({ error: 'Teacher not found' });
 
-    res.json({ presentyActive: teacher.presentyActive === true });
+    // Server-side distance calculation
+    const calculateDistance = (lat1, lon1, lat2, lon2) => {
+      const R = 6371e3; // Earth's radius in meters
+      const φ1 = lat1 * Math.PI / 180;
+      const φ2 = lat2 * Math.PI / 180;
+      const Δφ = (lat2 - lat1) * Math.PI / 180;
+      const Δλ = (lon2 - lon1) * Math.PI / 180;
+
+      const a = Math.sin(Δφ / 2) * Math.sin(Δφ / 2) +
+        Math.cos(φ1) * Math.cos(φ2) *
+        Math.sin(Δλ / 2) * Math.sin(Δλ / 2);
+      const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+
+      return R * c; // Distance in meters
+    };
+
+    let serverSideDistance = null;
+    let withinServerRange = false;
+    const MAX_DISTANCE_METERS = 100;
+
+    // Perform server-side distance verification if student location is provided
+    if (studentLat && studentLng && session.teacherLocation) {
+      serverSideDistance = calculateDistance(
+        parseFloat(studentLat),
+        parseFloat(studentLng),
+        session.teacherLocation.latitude,
+        session.teacherLocation.longitude
+      );
+      
+      withinServerRange = serverSideDistance <= MAX_DISTANCE_METERS;
+      
+      console.log(`Server-side distance verification: ${Math.round(serverSideDistance)}m, Within range: ${withinServerRange}`);
+    }
+
+    res.json({ 
+      presentyActive: teacher.presentyActive === true,
+      teacherLocation: session.teacherLocation,
+      serverSideDistance: serverSideDistance ? Math.round(serverSideDistance) : null,
+      withinServerRange,
+      maxAllowedDistance: MAX_DISTANCE_METERS
+    });
+  } catch (err) {
+    console.error('Validation error:', err);
+    res.status(500).json({ error: 'Server error during validation' });
+  }
+});
+router.get('/validate-session-again/:sessionId', async (req, res) => {
+  try {
+    if (!req.params.sessionId) {
+      return res.status(400).json({ error: 'Missing sessionId parameter' });
+    }
+    const session = await AttendSession.findById(req.params.sessionId);
+    if (!session) return res.status(404).json({ error: 'Session not found' });
+
+    const teacher = await AttendTeacher.findOne({ teacherId: session.teacherId });
+    if (!teacher) return res.status(404).json({ error: 'Teacher not found' });
+
+   
+    res.json({ 
+      presentyActive: teacher.presentyActive === true,
+    });
   } catch (err) {
     console.error('Validation error:', err);
     res.status(500).json({ error: 'Server error during validation' });
   }
 });
 
+router.get('/session/:sessionId', async (req, res) => {
+  try {
+    const { sessionId } = req.params;
 
+    const session = await AttendSession.findById(sessionId);
+    if (!session) {
+      return res.status(404).json({
+        success: false,
+        message: 'Session not found'
+      });
+    }
+
+    // Return session with location data
+    res.json({
+      success: true,
+      ...session.toObject(),
+      locationVerificationEnabled: true,
+      maxDistance: session.securitySettings?.maxDistance || 100
+    });
+
+  } catch (error) {
+    console.error('Session fetch error:', error);
+    res.status(500).json({
+      success: false,
+      message: 'Failed to fetch session details',
+      error: error.message
+    });
+  }
+});
 
 
 // ✅ BACKEND: GET /monitor/:sessionId

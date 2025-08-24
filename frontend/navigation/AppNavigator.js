@@ -7,6 +7,8 @@ import TeacherLogin from '../screens/TeacherLogin';
 import TeacherQR from '../screens/TeacherQR';
 import TeacherHistoryScreen from '../screens/TeacherHistoryScreen';
 import RegisterTeacher from '../screens/RegisterTeacher';
+import FaceApp from '../screens/FaceDetection';
+import SelectClass from '../screens/SelectClass';
 
 const Stack = createNativeStackNavigator();
 
@@ -33,6 +35,8 @@ export default function AppNavigator() {
 
       <Stack.Screen name="TeacherQR" component={TeacherQR} options={{ headerShown: false }} />
       <Stack.Screen name="AttendanceList" component={TeacherHistoryScreen} />
+      <Stack.Screen name="Face" component={FaceApp} />
+      <Stack.Screen name="SelectClass" component={SelectClass} />
     </Stack.Navigator>
   );
 }
