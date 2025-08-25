@@ -431,7 +431,7 @@ export default function TeacherHistoryScreen() {
                       nestedScrollEnabled
                       onScroll={(e) => handleSessionScroll(e, idx, session.total)}
                       scrollEventThrottle={16}
-                      showsVerticalScrollIndicator={false}
+                      showsVerticalScrollIndicator={true}
                     >
                       {session.students.slice(0, visibleStudentCounts[idx] || 20).map((student, i) => (
                         <View key={i} style={styles.studentRow}>

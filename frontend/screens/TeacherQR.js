@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useRef } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
 import AnimatedBubbles from '../components/AnimatedBubbles';
 import {
@@ -31,17 +31,34 @@ export default function TeacherQR() {
   const [locationReady, setLocationReady] = useState(false);
   const [watchId, setWatchId] = useState(null);
 
-  // Updated presenty state management
+  // Updated presenty state management with refs for proper cleanup
   const [presentyActive, setPresentyActive] = useState(false);
   const [presentyLoading, setPresentyLoading] = useState(false);
   const [timeRemaining, setTimeRemaining] = useState(null);
+  
+  // Use refs to track intervals and prevent multiple timers
+  const timerIntervalRef = useRef(null);
+  const statusCheckIntervalRef = useRef(null);
 
   useEffect(() => {
     initializeLocation();
-    loadTeacherInfo(); // Load teacher info and check presenty status
+    loadTeacherInfo();
+    
+    // Set up status check interval
+    statusCheckIntervalRef.current = setInterval(() => {
+      checkPresentyStatus();
+    }, 30000);
+
     return () => {
+      // Cleanup on unmount
       if (watchId) {
         Location.watchPositionAsync.clearWatch?.(watchId);
+      }
+      if (timerIntervalRef.current) {
+        clearInterval(timerIntervalRef.current);
+      }
+      if (statusCheckIntervalRef.current) {
+        clearInterval(statusCheckIntervalRef.current);
       }
     };
   }, []);
@@ -50,17 +67,22 @@ export default function TeacherQR() {
   useEffect(() => {
     if (locationReady && teacherLocation) {
       fetchQR();
+      // Reset presenty status when division changes
+      checkPresentyStatus();
     }
   }, [division, locationReady, teacherLocation]);
 
-  // Check presenty status every 30 seconds
+  // Clear timer when division changes
   useEffect(() => {
-    const interval = setInterval(() => {
-      checkPresentyStatus();
-    }, 30000);
-
-    return () => clearInterval(interval);
-  }, []);
+    if (timerIntervalRef.current) {
+      clearInterval(timerIntervalRef.current);
+      timerIntervalRef.current = null;
+    }
+    // Reset timer display when division changes
+    if (!presentyActive) {
+      setTimeRemaining(null);
+    }
+  }, [division]);
 
   const loadTeacherInfo = async () => {
     try {
@@ -84,30 +106,79 @@ export default function TeacherQR() {
       const teacher = JSON.parse(info);
       const res = await axios.get(`/teachers/presenty-status/${teacher.teacherId}`);
       
-      setPresentyActive(res.data.presentyActive);
+      const wasActive = presentyActive;
+      const isNowActive = res.data.presentyActive;
+      
+      setPresentyActive(isNowActive);
+      
+      // If presenty was just disabled, clear the timer
+      if (wasActive && !isNowActive) {
+        clearTimer();
+        setTimeRemaining(null);
+        return;
+      }
       
       // Calculate time remaining if active
-      if (res.data.presentyActive && res.data.activatedAt) {
+      if (isNowActive && res.data.activatedAt) {
         const activatedTime = new Date(res.data.activatedAt).getTime();
         const currentTime = Date.now();
         const elapsed = currentTime - activatedTime;
         const remaining = Math.max(0, 600000 - elapsed); // 10 minutes - elapsed time
-        setTimeRemaining(remaining);
         
-        // Auto-deactivate on frontend if time expired
-        if (remaining <= 0) {
+        if (remaining > 0) {
+          setTimeRemaining(remaining);
+          // Start countdown timer if not already running
+          if (!timerIntervalRef.current) {
+            startCountdownTimer(remaining);
+          }
+        } else {
+          // Auto-deactivate on frontend if time expired
           setPresentyActive(false);
           setTimeRemaining(null);
+          clearTimer();
         }
-      } else {
+      } else if (!isNowActive) {
         setTimeRemaining(null);
+        clearTimer();
       }
     } catch (err) {
       console.error('Error checking presenty status:', err);
     }
   };
 
-  // NEW: Initialize location - check storage first, then get fresh location if needed
+  const clearTimer = () => {
+    if (timerIntervalRef.current) {
+      clearInterval(timerIntervalRef.current);
+      timerIntervalRef.current = null;
+    }
+  };
+
+  const startCountdownTimer = (initialTime) => {
+    // Clear any existing timer first
+    clearTimer();
+    
+    const startTime = Date.now();
+    
+    timerIntervalRef.current = setInterval(() => {
+      const elapsed = Date.now() - startTime;
+      const remaining = Math.max(0, initialTime - elapsed);
+      
+      setTimeRemaining(remaining);
+      
+      if (remaining <= 0) {
+        setPresentyActive(false);
+        setTimeRemaining(null);
+        clearTimer();
+        Toast.show({
+          type: 'info',
+          text1: 'Presenty Auto-Deactivated',
+          text2: '10 minute session expired'
+        });
+      }
+    }, 1000);
+  };
+
+  // Initialize location - check storage first, then get fresh location if needed
   const initializeLocation = async () => {
     try {
       // First, try to load saved location from AsyncStorage
@@ -297,7 +368,7 @@ export default function TeacherQR() {
       setQrData(res.data.qrData);
   
     } catch (err) {
-      console.error("❌ QR Generation Error:", err.message || err);
+      // console.error("❌ QR Generation Error:", err.message || err);
       Toast.show({
         type: "error",
         text1: "QR generation failed",
@@ -321,29 +392,16 @@ export default function TeacherQR() {
 
       setPresentyActive(res.data.presentyActive);
       
+      // Clear any existing timer first
+      clearTimer();
+      
       // Set timer for 10 minutes if activated
       if (res.data.presentyActive) {
-        setTimeRemaining(600000); // 10 minutes
-        
-        // Start countdown
-        const startTime = Date.now();
-        const countdownInterval = setInterval(() => {
-          const elapsed = Date.now() - startTime;
-          const remaining = Math.max(0, 600000 - elapsed);
-          setTimeRemaining(remaining);
-          
-          if (remaining <= 0) {
-            setPresentyActive(false);
-            setTimeRemaining(null);
-            clearInterval(countdownInterval);
-            Toast.show({
-              type: 'info',
-              text1: 'Presenty Auto-Deactivated',
-              text2: '10 minute session expired'
-            });
-          }
-        }, 1000);
+        const tenMinutes = 600000; // 10 minutes
+        setTimeRemaining(tenMinutes);
+        startCountdownTimer(tenMinutes);
       } else {
+        // Clear timer when deactivated
         setTimeRemaining(null);
       }
 
@@ -357,6 +415,12 @@ export default function TeacherQR() {
   };
 
   const handleLogout = async () => {
+    // Clear all timers before logout
+    clearTimer();
+    if (statusCheckIntervalRef.current) {
+      clearInterval(statusCheckIntervalRef.current);
+    }
+    
     // Clear all stored data including location
     await AsyncStorage.removeItem('teacherToken');
     await AsyncStorage.removeItem('teacherInfo');
@@ -397,7 +461,7 @@ export default function TeacherQR() {
             repeatSpacer={50}
             marqueeDelay={1000}
           >
-            {techername || 'QR'} - {qrData?.subject || 'Subject'} - {qrData?.year}
+            {techername || 'QR'} - {qrData?.subject || '' || 'Subject'} - {qrData?.year}
           </TextTicker>
 
           <TouchableOpacity style={styles.logOutBtn} onPress={handleLogout}>

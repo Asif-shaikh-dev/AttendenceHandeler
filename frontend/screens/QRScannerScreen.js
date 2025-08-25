@@ -16,8 +16,6 @@ import { Ionicons } from '@expo/vector-icons';
 const { width: screenWidth, height: screenHeight } = Dimensions.get('window');
 import { useRoute } from '@react-navigation/native';
 
-
-
 export default function QRScannerScreen() {
   const route = useRoute();
   const [permission, requestPermission] = useCameraPermissions();
@@ -31,42 +29,31 @@ export default function QRScannerScreen() {
   const [location, setLocation] = useState(null);
   const [locationPermission, setLocationPermission] = useState(null);
   const [loadingLocation, setLoadingLocation] = useState(true);
-  const [distance, setDistance] = useState(null);
-  const [withinRange, setWithinRange] = useState(false);
-  const [watchId, setWatchId] = useState(null);
   const [isTakingPhoto, setIsTakingPhoto] = useState(false);
   const [hasFaceRegistered, setHasFaceRegistered] = useState(false);
   const [checkingFaceStatus, setCheckingFaceStatus] = useState(false);
-  const [cameraKey, setCameraKey] = useState(0); // For forcing camera restart
+  const [cameraKey, setCameraKey] = useState(0);
   const [cameraReady, setCameraReady] = useState(false);
+  const [sessionData, setSessionData] = useState(null);
+  const [validatingSession, setValidatingSession] = useState(true);
   const cameraRef = useRef(null);
   const navigation = useNavigation();
-  const { division, department, sessionId, teacherName,subject } = route.params;
-  // console.log('QRScannerScreen params:', division, department, sessionId, teacherName);
-  // Constants for location verification
-
-
-
-  const MAX_DISTANCE_METERS = 100;
-  const [teacherLat, setTeacherLat] = useState(18.4965300);
-  const [teacherLng, setTeacherLng] = useState(73.9257319);
-  // const validateSession = async (sessionId) => {
-  //   try {
-  //     const validationRes = await axios.get(`/teachers/validate-session-again/${sessionId}`);
-
-  //     console.log('Session validation response:', validationRes.data);
-  //     if(!validationRes.data.presentyActive) {
-  //       Toast.show({ type: 'error', text1: 'Presenty not active by teacher' });
-  //       return false;
-  //     }
-  //   } catch (error) {
-  //     console.error('Error validating session:', error);
-  //   }
-  // };
-  // validateSession()
-
+  
+  // Get route params with validation
+  const { division, department, sessionId, teacherName, subject } = route.params || {};
 
   useEffect(() => {
+    // Validate required route params
+    if (!sessionId || !division || !department) {
+      Toast.show({
+        type: 'error',
+        text1: 'Invalid Session',
+        text2: 'Missing session information. Please select a class again.'
+      });
+      navigation.replace('SelectClass');
+      return;
+    }
+
     const checkBlocked = async () => {
       const blockedUntil = await AsyncStorage.getItem('blockedUntil');
       if (blockedUntil && Date.now() < parseInt(blockedUntil)) {
@@ -79,36 +66,66 @@ export default function QRScannerScreen() {
         setBlocked(false);
       }
     };
-    checkBlocked();
-  }, []);
 
-
-
-
-  useEffect(() => {
     const loadStudent = async () => {
       const id = await AsyncStorage.getItem('studentId');
-      if (!id) return;
-      const res = await axios.get(`/students/${id}`);
-      setStudent(res.data);
-      // Check if student has face registered
-      // console.log('fetched student:', res.data);
-      await checkFaceRegistrationStatus(id);
-    };
-    const validateSession = async (sessionId) => {
+      if (!id) {
+        navigation.replace('Auth');
+        return;
+      }
       try {
-        const validationRes = await axios.get(`/teachers/validate-session-again/${sessionId}`);
-
-        console.log('Session validation response:', validationRes.data);
-        if (!validationRes.data.presentyActive) {
-          Toast.show({ type: 'error', text1: 'Presenty not active by teacher' });
-          navigation.replace('SelectClass');
-          return false;
-        }
+        const res = await axios.get(`/students/${id}`);
+        setStudent(res.data);
+        await checkFaceRegistrationStatus(id);
       } catch (error) {
-        console.error('Error validating session:', error);
+        Toast.show({
+          type: 'error',
+          text1: 'Error loading student data'
+        });
+        navigation.replace('Auth');
       }
     };
+
+    const fetchSessionData = async () => {
+      try {
+        setValidatingSession(true);
+        // console.log('Fetching session data for:', sessionId);
+        
+        const response = await axios.get(`/teachers/session/${sessionId}`);
+        
+        if (!response.data.success) {
+          throw new Error('Session not found');
+        }
+
+        setSessionData(response.data);
+        // console.log('Session data loaded:', response.data);
+        
+        // Validate session is still active
+        const validationRes = await axios.get(`/teachers/validate-session-again/${sessionId}`);
+        if (!validationRes.data.presentyActive) {
+          Toast.show({ 
+            type: 'error', 
+            text1: 'Session Expired',
+            text2: 'This session is no longer active'
+          });
+          navigation.replace('SelectClass');
+          return;
+        }
+
+      } catch (error) {
+        console.log('Error fetching session:', error);
+        Toast.show({
+          type: 'error',
+          text1: 'Session Error',
+          text2: 'Unable to load session data. Please try again.'
+        });
+        navigation.replace('SelectClass');
+        return;
+      } finally {
+        setValidatingSession(false);
+      }
+    };
+
     const setupPermissions = async () => {
       await requestPermission();
 
@@ -117,7 +134,6 @@ export default function QRScannerScreen() {
 
       if (status === 'granted') {
         await getCurrentLocation();
-        startLocationWatching();
       } else {
         setLoadingLocation(false);
         Toast.show({
@@ -127,22 +143,19 @@ export default function QRScannerScreen() {
       }
     };
 
+    checkBlocked();
     loadStudent();
+    fetchSessionData();
     setupPermissions();
-    validateSession(sessionId);
 
-    // Delay camera initialization to fix blank screen
     const timer = setTimeout(() => {
       setCameraReady(true);
     }, 500);
 
     return () => {
-      if (watchId) {
-        Location.watchPositionAsync.clearWatch?.(watchId);
-      }
       clearTimeout(timer);
     };
-  }, []);
+  }, [sessionId, division, department]);
 
   const checkFaceRegistrationStatus = async (studentId) => {
     try {
@@ -151,11 +164,6 @@ export default function QRScannerScreen() {
       setHasFaceRegistered(response.data.hasRegistration);
     } catch (error) {
       console.log('Error checking face registration:', error);
-      Toast.show({
-        type: 'error',
-        text1: 'Error checking face registration',
-        text2: 'Please try again later'
-      });
       setHasFaceRegistered(false);
     } finally {
       setCheckingFaceStatus(false);
@@ -170,8 +178,7 @@ export default function QRScannerScreen() {
         timeout: 10000,
       });
       setLocation(currentLocation);
-      updateDistance(currentLocation);
-      // console.log('Current location:', currentLocation.coords);
+      console.log('Current location acquired:', currentLocation.coords);
     } catch (error) {
       console.log('Error getting location:', error);
       Toast.show({
@@ -183,85 +190,9 @@ export default function QRScannerScreen() {
     }
   };
 
-  const startLocationWatching = async () => {
-    try {
-      const subscription = await Location.watchPositionAsync(
-        {
-          accuracy: Location.Accuracy.High,
-          timeInterval: 2000,
-          distanceInterval: 1,
-        },
-        (location) => {
-          setLocation(location);
-          updateDistance(location);
-        }
-      );
-      setWatchId(subscription);
-    } catch (error) {
-      console.log('Error watching location:', error);
-      Toast.show({
-        type: 'error',
-        text1: 'Failed to start location watching'
-      });
-    }
-  };
-
-  const calculateDistance = (lat1, lon1, lat2, lon2) => {
-    const R = 6371e3; // Earth's radius in meters
-    const φ1 = lat1 * Math.PI / 180;
-    const φ2 = lat2 * Math.PI / 180;
-    const Δφ = (lat2 - lat1) * Math.PI / 180;
-    const Δλ = (lon2 - lon1) * Math.PI / 180;
-
-    const a = Math.sin(Δφ / 2) * Math.sin(Δφ / 2) +
-      Math.cos(φ1) * Math.cos(φ2) *
-      Math.sin(Δλ / 2) * Math.sin(Δλ / 2);
-    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-
-    return R * c; // Distance in meters
-  };
-
-  const updateDistance = (currentLocation, teacherLocation) => {
-    if (currentLocation) {
-      const dist = calculateDistance(
-        currentLocation.coords.latitude,
-        currentLocation.coords.longitude,
-        teacherLat,
-        teacherLng
-      );
-      setDistance(Math.round(dist));
-      setWithinRange(dist <= MAX_DISTANCE_METERS);
-    }
-  };
-
-  const verifyLocationProximity = async (teacherLat, teacherLng) => {
-    if (!location) {
-      await getCurrentLocation();
-      if (!location) {
-        throw new Error('Unable to get current location');
-      }
-    }
-
-    const distance = calculateDistance(
-      location.coords.latitude,
-      location.coords.longitude,
-      teacherLat,
-      teacherLng
-    );
-
-    if (distance > MAX_DISTANCE_METERS) {
-      throw new Error(`You are ${Math.round(distance)}m away from teacher. Please move closer (within ${MAX_DISTANCE_METERS}m)`);
-    }
-
-    return true;
-  };
-
-  // FIXED: Restart camera function
   const restartCamera = () => {
-    // Force camera restart by changing key
     setCameraKey(prev => prev + 1);
     setCameraReady(false);
-
     setTimeout(() => {
       setCameraReady(true);
     }, 100);
@@ -270,15 +201,12 @@ export default function QRScannerScreen() {
   const toggleCameraFacing = () => {
     const newFacing = facing === 'back' ? 'front' : 'back';
     setFacing(newFacing);
-
-    // Force camera restart on toggle to fix initialization
     restartCamera();
   };
 
   const takeFacePhoto = async () => {
     if (!cameraRef.current || isTakingPhoto || blocked || !cameraReady) return;
 
-    // Check if student has face registered
     if (!hasFaceRegistered) {
       Toast.show({
         type: 'error',
@@ -288,11 +216,20 @@ export default function QRScannerScreen() {
       return;
     }
 
-    if (!withinRange) {
+    if (loadingLocation) {
       Toast.show({
         type: 'error',
-        text1: `Move ${distance - MAX_DISTANCE_METERS}m closer to teacher`,
-        text2: 'Location verification required'
+        text1: 'Please wait',
+        text2: 'Location is still being acquired...'
+      });
+      return;
+    }
+
+    if (!location) {
+      Toast.show({
+        type: 'error',
+        text1: 'Location Required',
+        text2: 'Unable to get your location. Please try again.'
       });
       return;
     }
@@ -300,14 +237,12 @@ export default function QRScannerScreen() {
     try {
       setIsTakingPhoto(true);
 
-      // Capture photo with higher quality for better verification
       const photo = await cameraRef.current.takePictureAsync({
-        quality: 0.9, // Increased quality for better verification
+        quality: 0.9,
         base64: true,
         skipProcessing: false,
       });
 
-      // Verify face with backend - SECURE VERSION
       await verifyFaceForAttendance(photo.base64);
 
     } catch (error) {
@@ -317,23 +252,9 @@ export default function QRScannerScreen() {
         text1: 'Camera Error',
         text2: 'Failed to capture image'
       });
-      restartCamera(); // Restart camera on error
+      restartCamera();
     } finally {
       setIsTakingPhoto(false);
-    }
-  };
-  const validateSessionWithLocation = async (sessionId, studentLocation) => {
-    try {
-      const validationRes = await axios.get(`/teachers/validate-session/${sessionId}`, {
-        params: {
-          studentLat: studentLocation?.latitude,
-          studentLng: studentLocation?.longitude
-        }
-      });
-      // console.log('Session validation response:', validationRes.data);
-      return validationRes.data;
-    } catch (error) {
-      throw error;
     }
   };
 
@@ -342,30 +263,11 @@ export default function QRScannerScreen() {
       const studentId = await AsyncStorage.getItem('studentId');
       const deviceId = await AsyncStorage.getItem('deviceId');
 
-      if (!studentId) {
+      if (!studentId || !location || !sessionData) {
         Toast.show({
           type: 'error',
-          text1: 'Authentication Error',
-          text2: 'Student ID not found. Please login again.'
-        });
-        return;
-      }
-
-      // Check if location is still loading
-      if (loadingLocation) {
-        Toast.show({
-          type: 'error',
-          text1: 'Please wait',
-          text2: 'Location is still being acquired...'
-        });
-        return;
-      }
-
-      if (!location) {
-        Toast.show({
-          type: 'error',
-          text1: 'Location Required',
-          text2: 'Unable to get your location. Please try again.'
+          text1: 'Error',
+          text2: 'Missing required data for attendance'
         });
         return;
       }
@@ -376,38 +278,22 @@ export default function QRScannerScreen() {
         text2: 'Please wait while we verify your identity'
       });
 
-      // Validate session with server-side distance verification
-      let validationData;
-      try {
-        validationData = await validateSessionWithLocation(sessionId, location.coords);
+      // Server-side validation with location verification
+      const validationData = await validateSessionWithLocation(
+        sessionId, 
+        location.coords
+      );
 
-        if (!validationData.presentyActive) {
-          Toast.show({ type: 'error', text1: 'Presenty not active by teacher' });
-          return;
-        }
-
-        // Server-side distance verification
-        if (validationData.serverSideDistance !== null && !validationData.withinServerRange) {
-          Toast.show({
-            type: 'error',
-            text1: 'Distance Verification Failed',
-            text2: `You are ${validationData.serverSideDistance}m away. Move within ${validationData.maxAllowedDistance}m`
-          });
-          return;
-        }
-
-      } catch (err) {
-        Toast.show({ type: 'error', text1: 'Failed to validate session' });
+      if (!validationData.success) {
+        Toast.show({
+          type: 'error',
+          text1: 'Validation Failed',
+          text2: validationData.message
+        });
         return;
       }
 
-      // Update local distance display with server data if available
-      if (validationData.serverSideDistance !== null) {
-        setDistance(validationData.serverSideDistance);
-        setWithinRange(validationData.withinServerRange);
-      }
-
-      // Continue with face verification...
+      // Continue with face verification
       const response = await axiosPy.post('/face/verify-attendance', {
         imageData: base64Image,
         studentId: studentId,
@@ -418,7 +304,6 @@ export default function QRScannerScreen() {
         }
       });
 
-      // Rest of your existing face verification logic...
       if (response.data.success) {
         if (response.data.student.studentId !== studentId) {
           Toast.show({
@@ -430,6 +315,7 @@ export default function QRScannerScreen() {
           return;
         }
 
+        // Mark attendance with server validation
         await axios.post('/students/face-attendance', {
           studentId: studentId,
           deviceId: deviceId,
@@ -463,7 +349,6 @@ export default function QRScannerScreen() {
         }, 2000);
 
       } else {
-        // Your existing error handling...
         let errorTitle = 'Face Verification Failed';
         let errorMessage = response.data.message || 'Your face does not match the registered face';
 
@@ -476,8 +361,7 @@ export default function QRScannerScreen() {
           errorTitle,
           errorMessage + '\n\nTips:\n• Ensure good lighting\n• Face the camera directly\n• Remove glasses if possible\n• Keep face centered',
           [
-            { text: 'Try Again', onPress: () => restartCamera() },
-            { text: 'Register Face', onPress: () => navigation.navigate('Face') }
+            { text: 'Try Again', onPress: () => restartCamera() }
           ]
         );
       }
@@ -501,6 +385,52 @@ export default function QRScannerScreen() {
     }
   };
 
+  const validateSessionWithLocation = async (sessionId, studentLocation) => {
+    try {
+      console.log('Validating session with location:', studentLocation);
+      
+      const validationRes = await axios.get(`/teachers/validate-session/${sessionId}`, {
+        params: {
+          studentLat: studentLocation.latitude,
+          studentLng: studentLocation.longitude
+        }
+      });
+      
+      console.log('Server validation response:', validationRes.data);
+
+      if (!validationRes.data.presentyActive) {
+        return {
+          success: false,
+          message: 'Session is no longer active'
+        };
+      }
+
+      // Server-side distance verification
+      if (validationRes.data.serverSideDistance !== null && !validationRes.data.withinServerRange) {
+        return {
+          success: false,
+          message: `You are ${validationRes.data.serverSideDistance}m away. Move within ${validationRes.data.maxAllowedDistance}m of the teacher`
+        };
+      }
+
+      return {
+        success: true,
+        data: validationRes.data
+      };
+
+    } catch (error) {
+      Toast.show({
+        type: 'error',
+        text1: 'Validation Error',
+        text2: error.message || 'Failed to validate session with location'
+      });
+      // console.error('Error validating session with location:', error);
+      return {
+        success: false,
+        message: 'Failed to validate session'
+      };
+    }
+  };
 
   const handleBarcodeScanned = async ({ data }) => {
     if (scanned || blocked || facing === 'front') return;
@@ -522,88 +452,57 @@ export default function QRScannerScreen() {
         return;
       }
 
-      if (!student) {
-        Toast.show({ type: 'error', text1: 'Student not loaded' });
-        setScanned(false);
-        return;
-      }
-
-      if (!locationPermission) {
-        Toast.show({
-          type: 'error',
-          text1: 'Location permission required'
+      if (!student || !location) {
+        Toast.show({ 
+          type: 'error', 
+          text1: loadingLocation ? 'Loading location...' : 'Student data not loaded' 
         });
         setScanned(false);
         return;
       }
 
-      if (student.year !== qr.year) {
-        Toast.show({ type: 'error', text1: 'Year mismatch' });
-        setTimeout(() => setScanned(false), 3000);
-        return;
-      }
-
-      if (student.division !== qr.division) {
-        Toast.show({ type: 'error', text1: 'Division mismatch' });
-        setTimeout(() => setScanned(false), 3000);
-        return;
-      }
-
-      let validationData;
-      try {
-        const validationRes = await axios.get(`/teachers/validate-session/${qr.sessionId}`);
-        validationData = validationRes.data;
-
-        if (!validationData.presentyActive) {
-          Toast.show({ type: 'error', text1: 'Presenty not active by teacher' });
-          setScanned(false);
-          return;
-        }
-      } catch (err) {
-        Toast.show({ type: 'error', text1: 'Failed to validate session this wala 2' });
-        setScanned(false);
-        return;
-      }
-
-      try {
-        if (validationData.teacherLocation) {
-          await verifyLocationProximity(
-            validationData.teacherLocation.latitude,
-            validationData.teacherLocation.longitude
-          );
-        } else {
-          Toast.show({
-            type: 'error',
-            text1: 'Teacher location not available'
-          });
-          setScanned(false);
-          return;
-        }
-      } catch (locationError) {
-        Toast.show({
-          type: 'error',
-          text1: locationError.message
+      // Validate QR data matches expected session
+      if (qr.sessionId !== sessionId) {
+        Toast.show({ 
+          type: 'error', 
+          text1: 'Invalid QR Code',
+          text2: 'This QR code is for a different session'
         });
         setScanned(false);
         return;
       }
 
+      if (student.year !== qr.year || student.division !== qr.division) {
+        Toast.show({ 
+          type: 'error', 
+          text1: 'Student verification failed',
+          text2: 'Year or division mismatch'
+        });
+        setTimeout(() => setScanned(false), 3000);
+        return;
+      }
+
+      // Server-side validation with location
+      const validationResult = await validateSessionWithLocation(sessionId, location.coords);
+      if (!validationResult.success) {
+        Toast.show({
+          type: 'error',
+          text1: 'Validation Failed',
+          text2: validationResult.message
+        });
+        setScanned(false);
+        return;
+      }
+
+      // Check cooldown
       const blockedUntil = await AsyncStorage.getItem('blockedUntil');
       if (blockedUntil && Date.now() < parseInt(blockedUntil)) {
         const mins = Math.ceil((parseInt(blockedUntil) - Date.now()) / 60000);
-        setBlocked(true);
-        setBlockTime(mins);
         Toast.show({ type: 'error', text1: `Wait ${mins} min(s) before next scan` });
-
-        setTimeout(() => {
-          setBlocked(false);
-          setBlockTime(null);
-        }, parseInt(blockedUntil) - Date.now());
-
         return;
       }
-      // console.log('reponsefromdata----------')
 
+      // Mark attendance
       const res = await axios.post('/students/scan', {
         studentId: student._id,
         qrData: {
@@ -620,7 +519,7 @@ export default function QRScannerScreen() {
         deviceId: await AsyncStorage.getItem('deviceId')
       });
 
-      Toast.show({ type: 'success', text1: 'Attendance marked' });
+      Toast.show({ type: 'success', text1: 'Attendance marked successfully' });
 
       const blockUntil = Date.now() + 30 * 60 * 1000;
       await AsyncStorage.setItem('blockedUntil', blockUntil.toString());
@@ -631,7 +530,10 @@ export default function QRScannerScreen() {
 
     } catch (err) {
       console.log('Scan error:', err);
-      Toast.show({ type: 'error', text1: 'Invalid or expired QR' });
+      Toast.show({ 
+        type: 'error', 
+        text1: err.response?.data?.message || 'Scan failed. Please try again.' 
+      });
       setScanned(false);
     }
   };
@@ -677,6 +579,17 @@ export default function QRScannerScreen() {
     );
   }
 
+  if (validatingSession) {
+    return (
+      <LinearGradient colors={['#667eea', '#764ba2']} style={styles.container}>
+        <SafeAreaView style={styles.center}>
+          <ActivityIndicator size="large" color="white" />
+          <Text style={styles.loadingText}>Validating session...</Text>
+        </SafeAreaView>
+      </LinearGradient>
+    );
+  }
+
   return (
     <LinearGradient
       colors={['#667eea', '#764ba2']}
@@ -686,34 +599,31 @@ export default function QRScannerScreen() {
     >
       <AnimatedBubbles />
       <SafeAreaView style={styles.safeArea}>
-        {/* Professional Header */}
+        {/* Header */}
         <View style={styles.header}>
           <View style={styles.navigationButtons}>
             <TouchableOpacity
-              onPress={() => navigation.navigate('Auth')}
+              onPress={() => navigation.navigate('SelectClass')}
               style={styles.backButton}
             >
               <Ionicons name="arrow-back" size={18} color="white" />
-              <Text style={styles.backButtonText}>Auth</Text>
+              <Text style={styles.backButtonText}>Back</Text>
             </TouchableOpacity>
 
             <View style={styles.brandContainer}>
               <Text style={styles.brandTitle}>ATTENDIFY</Text>
               <Text style={styles.brandSubtitle}>PROFESSIONAL</Text>
             </View>
+
             {!hasFaceRegistered && (
-              <>
-                <TouchableOpacity
-                  onPress={() => navigation.navigate('Face')}
-                  style={styles.backButton}
-                >
-                  <Ionicons name="person-add" size={18} color="white" />
-                  <Text style={styles.backButtonText}>Register</Text>
-
-                </TouchableOpacity>
-              </>
+              <TouchableOpacity
+                onPress={() => navigation.navigate('Face')}
+                style={styles.backButton}
+              >
+                <Ionicons name="person-add" size={18} color="white" />
+                <Text style={styles.backButtonText}>Register</Text>
+              </TouchableOpacity>
             )}
-
           </View>
 
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 10 }}>
@@ -730,7 +640,6 @@ export default function QRScannerScreen() {
               </View>
             </View>
 
-            {/* Status Indicator */}
             {checkingFaceStatus ? (
               <View style={styles.statusIndicator}>
                 <ActivityIndicator size="small" color="white" />
@@ -744,59 +653,38 @@ export default function QRScannerScreen() {
                   color="white"
                 />
                 <Text style={styles.statusText}>
-                  {hasFaceRegistered ? 'Verified User' : 'Registration Required'}
+                  {hasFaceRegistered ? 'Verified Student' : 'Registration Required'}
                 </Text>
               </View>
             )}
           </View>
-           
         </View>
- <View style={styles.title}>
-              <Text style={styles.title}>Attendence For: {subject || 'Nul'}</Text>
-              </View>
-        {/* Main Content */}
+
+        <View style={styles.titleSection}>
+          <Text style={styles.title}>Attendance For: {subject || 'Unknown Subject'}</Text>
+          <Text style={styles.teacherName}>Teacher: {teacherName || 'Unknown'}</Text>
+        </View>
+
+        {/* Location Status */}
+        {loadingLocation ? (
+          <View style={styles.locationStatus}>
+            <ActivityIndicator size="small" color="white" />
+            <Text style={styles.locationText}>Acquiring location for verification...</Text>
+          </View>
+        ) : location ? (
+          <View style={styles.locationStatus}>
+            <Ionicons name="checkmark-circle" size={14} color="#4CAF50" />
+            <Text style={styles.locationText}>Location acquired - Server Will Verify Proxy Attendence</Text>
+          </View>
+        ) : (
+          <View style={styles.locationStatus}>
+            <Ionicons name="warning" size={14} color="#FF5252" />
+            <Text style={styles.locationText}>Location required for attendance</Text>
+          </View>
+        )}
+
+        {/* Camera Section */}
         <View style={styles.mainContent}>
-          {/* Distance Monitor */}
-          {location && distance !== null && (
-            <View style={styles.distanceMonitor}>
-              <View style={styles.metricHeader}>
-                <Ionicons name="location" size={18} color="#4CAF50" />
-                <Text style={styles.metricTitle}>Proximity Status</Text>
-              </View>
-              <View style={styles.distanceDisplay}>
-                <Text style={styles.distanceValue}>{distance}m</Text>
-                <Text style={styles.distanceLabel}>from instructor</Text>
-              </View>
-              <View style={[
-                styles.rangeStatus,
-                withinRange ? styles.withinRange : styles.outOfRange
-              ]}>
-                <Ionicons
-                  name={withinRange ? "checkmark-circle" : "warning"}
-                  size={14}
-                  color="white"
-                />
-                <Text style={styles.rangeStatusText}>
-                  {withinRange ? "AUTHORIZED RANGE" : `MOVE ${distance - MAX_DISTANCE_METERS}M CLOSER`}
-                </Text>
-              </View>
-            </View>
-          )}
-
-          {/* Location Status */}
-          {loadingLocation ? (
-            <View style={styles.locationStatus}>
-              <ActivityIndicator size="small" color="white" />
-              <Text style={styles.locationText}>Acquiring location...</Text>
-            </View>
-          ) : location ? (
-            <View style={styles.locationStatus}>
-              <Ionicons name="checkmark-circle" size={14} color="#4CAF50" />
-              <Text style={styles.locationText}>Location verified</Text>
-            </View>
-          ) : null}
-
-          {/* Camera Section */}
           {blocked ? (
             <View style={styles.blockedContainer}>
               <View style={styles.blockedIcon}>
@@ -852,17 +740,20 @@ export default function QRScannerScreen() {
                     <TouchableOpacity
                       style={[
                         styles.captureButton,
-                        (!withinRange || isTakingPhoto || !hasFaceRegistered || !cameraReady || loadingLocation) && styles.captureButtonDisabled
+                        (isTakingPhoto || !hasFaceRegistered || !cameraReady || loadingLocation || !location) && styles.captureButtonDisabled
                       ]}
                       onPress={takeFacePhoto}
-                      disabled={!withinRange || isTakingPhoto || !hasFaceRegistered || !cameraReady || loadingLocation}
+                      disabled={isTakingPhoto || !hasFaceRegistered || !cameraReady || loadingLocation || !location}
                     >
                       {isTakingPhoto ? (
                         <ActivityIndicator size="large" color="white" />
                       ) : loadingLocation ? (
                         <>
-                          <ActivityIndicator size="small" color="white" />
+                          <View style={{flexDirection:'row', alignItems:'center', justifyContent:'center', gap:6}}>
                           <Text style={styles.captureButtonText}>Getting Location...</Text>
+                             <ActivityIndicator size="small" color="white" />
+                          </View>
+                         
                         </>
                       ) : (
                         <Ionicons name="camera" size={32} color="white" />
@@ -879,7 +770,6 @@ export default function QRScannerScreen() {
                   ) : (
                     <View style={styles.faceGuide}>
                       <View style={styles.faceFrame} />
-                      {/* <Text style={styles.guideText}>Center your face in frame</Text> */}
                     </View>
                   )}
                 </View>
@@ -890,25 +780,6 @@ export default function QRScannerScreen() {
 
         {/* Bottom Section */}
         <View style={styles.bottomSection}>
-          {/* {student && (
-            <View style={styles.studentInfo}>
-              <View style={styles.studentAvatar}>
-                <Text style={styles.avatarText}>
-                  {student.name.split(' ').map(n => n[0]).join('')}
-                </Text>
-              </View>
-              <View style={styles.studentDetails}>
-                <Text style={styles.studentName}>{student.name}</Text>
-                <Text style={styles.studentMeta}>
-                  {student.rollNo} • Year {student.year} • Div {student.division}
-                </Text>
-              </View>
-              <View style={styles.verificationBadge}>
-                <Ionicons name="checkmark-circle" size={18} color="#4CAF50" />
-              </View>
-            </View>
-          )} */}
-
           <View style={styles.modeIndicator}>
             <Ionicons
               name={facing === 'front' ? 'scan' : 'qr-code'}
@@ -919,28 +790,40 @@ export default function QRScannerScreen() {
               {facing === 'front' ? 'Face Recognition Active' : 'QR Scanner Active'}
             </Text>
           </View>
+          <View style={styles.securityInfo}>
+            <Ionicons name="shield-checkmark" size={12} color="rgba(255,255,255,0.7)" />
+            <Text style={styles.securityText}>Location Verification is Server Side</Text>
+          </View>
         </View>
       </SafeAreaView>
     </LinearGradient>
   );
-
 }
+
 const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-
   safeArea: {
     flex: 1,
-    paddingTop: 40, // Proper safe area padding to avoid header overlap
+    paddingTop: 40,
   },
-
+  center: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 30,
+  },
+  loadingText: {
+    color: 'white',
+    marginTop: 16,
+    fontSize: 16,
+  },
   header: {
     paddingHorizontal: 20,
     paddingVertical: 15,
     alignItems: 'center',
   },
-
   navigationButtons: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -948,7 +831,6 @@ const styles = StyleSheet.create({
     width: '100%',
     marginBottom: 20,
   },
-
   backButton: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -957,27 +839,21 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 20,
     gap: 6,
-    // Removed all shadow properties that were causing weird shadows
   },
-
   backButtonText: {
     color: 'white',
     fontSize: 13,
     fontWeight: '600',
   },
-
-  // NEW BRAND STYLES
   brandContainer: {
     alignItems: 'center',
   },
-
   brandTitle: {
     color: 'white',
     fontSize: 18,
     fontWeight: '700',
     letterSpacing: 0.5,
   },
-
   brandSubtitle: {
     color: 'rgba(255,255,255,0.8)',
     fontSize: 10,
@@ -986,23 +862,29 @@ const styles = StyleSheet.create({
     letterSpacing: 1,
     marginTop: -2,
   },
-
-
-
   titleContainer: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
     gap: 8,
   },
-
+  titleSection: {
+    alignItems: 'center',
+    marginBottom: 10,
+  },
   title: {
     fontSize: 17,
     fontWeight: '600',
     color: 'white',
     textAlign: 'center',
   },
-
+  teacherName: {
+    fontSize: 14,
+    fontWeight: '500',
+    color: 'rgba(255,255,255,0.8)',
+    textAlign: 'center',
+    marginTop: 4,
+  },
   statusIndicator: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1011,103 +893,24 @@ const styles = StyleSheet.create({
     paddingVertical: 8,
     borderRadius: 18,
     gap: 6,
-    // Removed shadow properties
   },
-
   statusSuccess: {
     backgroundColor: 'rgba(76, 175, 80, 0.25)',
   },
-
   statusWarning: {
     backgroundColor: 'rgba(255, 82, 82, 0.25)',
   },
-
   statusText: {
     color: 'white',
     fontSize: 12,
     fontWeight: '600',
   },
-
   mainContent: {
     flex: 1,
     paddingHorizontal: 20,
     paddingTop: 10,
-    justifyContent: 'flex-start', // Proper alignment
+    justifyContent: 'flex-start',
   },
-
-  // FIXED DISTANCE MONITOR
-  distanceMonitor: {
-    backgroundColor: 'rgba(255,255,255,0.95)',
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 15,
-    width: '100%',
-    alignItems: 'center',
-    // Clean shadow
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-
-  metricHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginBottom: 12,
-    alignSelf: 'stretch',
-    justifyContent: 'center',
-  },
-
-  metricTitle: {
-    fontSize: 15,
-    fontWeight: '600',
-    color: '#333',
-  },
-
-  distanceDisplay: {
-    alignItems: 'center',
-    marginBottom: 8,
-  },
-
-  distanceValue: {
-    fontSize: 32,
-    fontWeight: '700',
-    color: '#667eea',
-    marginBottom: 2,
-  },
-
-  distanceLabel: {
-    fontSize: 13,
-    color: '#666',
-    marginBottom: 10,
-  },
-
-  rangeStatus: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 16,
-    gap: 4,
-  },
-
-  withinRange: {
-    backgroundColor: '#4CAF50',
-  },
-
-  outOfRange: {
-    backgroundColor: '#FF5252',
-  },
-
-  rangeStatusText: {
-    color: 'white',
-    fontWeight: '600',
-    fontSize: 10,
-    textTransform: 'uppercase',
-  },
-
   locationStatus: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1119,55 +922,46 @@ const styles = StyleSheet.create({
     borderRadius: 14,
     gap: 6,
   },
-
   locationText: {
     color: 'white',
     fontSize: 12,
     fontWeight: '500',
   },
-
   cameraSection: {
     flex: 1,
     justifyContent: 'center',
     alignItems: 'center',
     width: '100%',
   },
-
   cameraContainer: {
-    width: screenWidth * 0.9, // Slightly wider for better proportion
-    height: screenHeight * 0.4, // Reduced height to prevent overflow
+    width: screenWidth * 0.9,
+    height: screenHeight * 0.4,
     borderRadius: 16,
     overflow: 'hidden',
     position: 'relative',
     backgroundColor: '#000',
-    // Clean shadow
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.15,
     shadowRadius: 6,
     elevation: 4,
   },
-
   camera: {
     flex: 1,
   },
-
   cameraLoading: {
     justifyContent: 'center',
     alignItems: 'center',
     backgroundColor: '#000',
   },
-
   cameraLoadingText: {
     color: 'white',
     marginTop: 10,
     fontSize: 14,
   },
-
   cameraOverlay: {
     ...StyleSheet.absoluteFillObject,
   },
-
   switchButton: {
     position: 'absolute',
     top: 15,
@@ -1177,7 +971,6 @@ const styles = StyleSheet.create({
     borderRadius: 25,
     zIndex: 10,
   },
-
   locationButton: {
     position: 'absolute',
     top: 15,
@@ -1187,10 +980,9 @@ const styles = StyleSheet.create({
     borderRadius: 25,
     zIndex: 10,
   },
-
   captureButton: {
     position: 'absolute',
-    bottom: 20,
+    bottom: 5,
     alignSelf: 'center',
     backgroundColor: 'rgba(102, 126, 234, 0.9)',
     padding: 15,
@@ -1199,14 +991,17 @@ const styles = StyleSheet.create({
     borderColor: 'white',
     zIndex: 10,
   },
-
   captureButtonDisabled: {
     backgroundColor: 'rgba(128,128,128,0.5)',
     borderColor: 'rgba(255,255,255,0.5)',
     opacity: 0.6,
   },
-
-  // FIXED GUIDE STYLES
+  captureButtonText: {
+    color: 'white',
+    fontSize: 12,
+    marginTop: 4,
+    textAlign: 'center',
+  },
   qrGuide: {
     position: 'absolute',
     top: '50%',
@@ -1215,7 +1010,6 @@ const styles = StyleSheet.create({
     marginLeft: -75,
     alignItems: 'center',
   },
-
   faceGuide: {
     position: 'absolute',
     top: '45%',
@@ -1224,7 +1018,6 @@ const styles = StyleSheet.create({
     marginLeft: -75,
     alignItems: 'center',
   },
-
   qrFrame: {
     width: 150,
     height: 150,
@@ -1233,7 +1026,6 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     backgroundColor: 'transparent',
   },
-
   faceFrame: {
     width: 150,
     height: 180,
@@ -1242,7 +1034,6 @@ const styles = StyleSheet.create({
     borderRadius: 75,
     backgroundColor: 'transparent',
   },
-
   guideText: {
     color: 'white',
     fontSize: 12,
@@ -1254,8 +1045,6 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     marginTop: 15,
   },
-
-  // FIXED BLOCKED CONTAINER
   blockedContainer: {
     flex: 1,
     justifyContent: 'center',
@@ -1264,21 +1053,18 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     padding: 30,
     marginHorizontal: 10,
-    // Clean shadow
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
     shadowRadius: 4,
     elevation: 3,
   },
-
   blockedIcon: {
     backgroundColor: '#FFEBEE',
     padding: 20,
     borderRadius: 50,
     marginBottom: 15,
   },
-
   blockedText: {
     fontSize: 16,
     fontWeight: '600',
@@ -1286,75 +1072,18 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginBottom: 8,
   },
-
   blockedSubtext: {
     fontSize: 14,
     color: '#666',
     textAlign: 'center',
     opacity: 0.8,
   },
-
   bottomSection: {
     paddingHorizontal: 20,
-    paddingBottom: 30, // More bottom padding for better spacing
+    paddingBottom: 30,
     paddingTop: 10,
     alignItems: 'center',
   },
-
-  // FIXED STUDENT INFO
-  studentInfo: {
-    flexDirection: 'row',
-    backgroundColor: 'rgba(255,255,255,0.95)',
-    borderRadius: 16,
-    padding: 16,
-    marginBottom: 12,
-    alignItems: 'center',
-    width: '100%',
-    // Clean shadow
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-
-  studentAvatar: {
-    backgroundColor: '#667eea',
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 15,
-  },
-
-  avatarText: {
-    color: 'white',
-    fontSize: 16,
-    fontWeight: '600',
-  },
-
-  studentDetails: {
-    flex: 1,
-  },
-
-  studentName: {
-    color: '#333',
-    fontSize: 16,
-    fontWeight: '600',
-    marginBottom: 2,
-  },
-
-  studentMeta: {
-    color: '#666',
-    fontSize: 12,
-    fontWeight: '500',
-  },
-
-  verificationBadge: {
-    marginLeft: 10,
-  },
-
   modeIndicator: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -1363,28 +1092,32 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 8,
     gap: 8,
-    // Clean shadow
+    marginBottom: 8,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 1 },
     shadowOpacity: 0.1,
     shadowRadius: 2,
     elevation: 2,
   },
-
   modeText: {
     color: '#667eea',
     fontSize: 12,
     fontWeight: '600',
   },
-
-  // PERMISSION SCREENS
-  center: {
-    flex: 1,
-    justifyContent: 'center',
+  securityInfo: {
+    flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 30,
+    backgroundColor: 'rgba(255,255,255,0.1)',
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    gap: 6,
   },
-
+  securityText: {
+    color: 'rgba(255,255,255,0.7)',
+    fontSize: 11,
+    fontWeight: '500',
+  },
   permissionTitle: {
     fontSize: 24,
     fontWeight: 'bold',
@@ -1393,7 +1126,6 @@ const styles = StyleSheet.create({
     marginBottom: 15,
     textAlign: 'center',
   },
-
   permissionMessage: {
     fontSize: 16,
     color: 'rgba(255,255,255,0.9)',
@@ -1401,7 +1133,6 @@ const styles = StyleSheet.create({
     marginBottom: 30,
     lineHeight: 24,
   },
-
   permissionButton: {
     backgroundColor: 'rgba(255,255,255,0.2)',
     paddingHorizontal: 25,
@@ -1410,7 +1141,6 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: 'rgba(255,255,255,0.3)',
   },
-
   grantText: {
     color: 'white',
     fontSize: 16,
@@ -1418,9 +1148,3 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
 });
-
-// REPLACE THE MAIN RETURN JSX WITH THIS:
-
-
-// REPLACE/ADD THESE STYLES (keeping existing ones and modifying these):
-
