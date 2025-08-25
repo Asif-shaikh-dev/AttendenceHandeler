@@ -13,7 +13,6 @@ const studentSchema = new mongoose.Schema({
   deviceId: {
     type: String,
     required: true,
-    unique: true
   },
   deviceInfo: {
     deviceName: String,
