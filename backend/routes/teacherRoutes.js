@@ -194,30 +194,30 @@ router.get('/presenty-status/:teacherId', async (req, res) => {
   }
 });
 
-// Optional: Add a cleanup job that runs periodically to deactivate expired presenty sessions
-const cleanupExpiredPresenty = async () => {
-  try {
-    const tenMinutesAgo = new Date(Date.now() - 600000);
+// // Optional: Add a cleanup job that runs periodically to deactivate expired presenty sessions
+// const cleanupExpiredPresenty = async () => {
+//   try {
+//     const tenMinutesAgo = new Date(Date.now() - 600000);
     
-    await AttendTeacher.updateMany(
-      {
-        presentyActive: true,
-        presentyActivatedAt: { $lt: tenMinutesAgo }
-      },
-      {
-        presentyActive: false,
-        presentyActivatedAt: null
-      }
-    );
+//     await AttendTeacher.updateMany(
+//       {
+//         presentyActive: true,
+//         presentyActivatedAt: { $lt: tenMinutesAgo }
+//       },
+//       {
+//         presentyActive: false,
+//         presentyActivatedAt: null
+//       }
+//     );
     
-    console.log('Expired presenty sessions cleaned up');
-  } catch (err) {
-    console.error('Cleanup error:', err);
-  }
-};
+//     console.log('Expired presenty sessions cleaned up');
+//   } catch (err) {
+//     console.error('Cleanup error:', err);
+//   }
+// };
 
-// Run cleanup every 5 minutes
-setInterval(cleanupExpiredPresenty, 300000);
+// // Run cleanup every 5 minutes
+// setInterval(cleanupExpiredPresenty, 300000);
 
 // GET /teachers/:teacherId
 router.get('/:teacherId', async (req, res) => {
