@@ -161,7 +161,9 @@ export default function QRScannerScreen() {
     try {
       setCheckingFaceStatus(true);
       const response = await axiosPy.get(`/face/check-registration/${studentId}`);
-      setHasFaceRegistered(response.data.hasRegistration);
+      setHasFaceRegistered(response.data.has_registration);
+      // console.log("Backend returned:", response.data)
+    
     } catch (error) {
       console.log('Error checking face registration:', error);
       setHasFaceRegistered(false);
@@ -297,14 +299,10 @@ export default function QRScannerScreen() {
       const response = await axiosPy.post('/face/verify-attendance', {
         imageData: base64Image,
         studentId: studentId,
-        studentLocation: {
-          latitude: location.coords.latitude,
-          longitude: location.coords.longitude,
-          timestamp: Date.now()
-        }
       });
 
       if (response.data.success) {
+        console.log('Face verification successful broo:', response.data);
         if (response.data.student.studentId !== studentId) {
           Toast.show({
             type: 'error',
@@ -338,11 +336,11 @@ export default function QRScannerScreen() {
           visibilityTime: 4000
         });
 
-        const blockUntil = Date.now() + 30 * 60 * 1000;
-        await AsyncStorage.setItem('blockedUntil', blockUntil.toString());
+        // const blockUntil = Date.now() + 30 * 60 * 1000;
+        // await AsyncStorage.setItem('blockedUntil', blockUntil.toString());
 
-        await AsyncStorage.removeItem('token');
-        await AsyncStorage.removeItem('studentId');
+        // await AsyncStorage.removeItem('token');
+        // await AsyncStorage.removeItem('studentId');
 
         setTimeout(() => {
           navigation.replace('Auth');
@@ -424,7 +422,7 @@ export default function QRScannerScreen() {
         text1: 'Validation Error',
         text2: error.message || 'Failed to validate session with location'
       });
-      // console.error('Error validating session with location:', error);
+      console.error('Error validating session with location:', error);
       return {
         success: false,
         message: 'Failed to validate session'
@@ -662,7 +660,9 @@ export default function QRScannerScreen() {
 
         <View style={styles.titleSection}>
           <Text style={styles.title}>Attendance For: {subject || 'Unknown Subject'}</Text>
-          <Text style={styles.teacherName}>Teacher: {teacherName || 'Unknown'}</Text>
+          <Text style={styles.teacherName}>Teacher: {teacherName
+                                                    ? teacherName.charAt(0).toUpperCase() +teacherName.slice(1)
+                                                    : ''}</Text>
         </View>
 
         {/* Location Status */}

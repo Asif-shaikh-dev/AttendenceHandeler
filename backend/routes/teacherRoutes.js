@@ -262,7 +262,7 @@ router.get('/validate-session/:sessionId', async (req, res) => {
 
     let serverSideDistance = null;
     let withinServerRange = false;
-    const MAX_DISTANCE_METERS = 100;
+    const MAX_DISTANCE_METERS = 200;
 
   
     if (studentLat && studentLng && session.teacherLocation) {

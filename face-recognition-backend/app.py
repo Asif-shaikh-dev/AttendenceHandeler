@@ -1,1058 +1,1505 @@
 from flask import Flask, request, jsonify
-from pymongo import MongoClient
 from flask_cors import CORS
+from pymongo import MongoClient
+from bson import ObjectId
 import face_recognition
 import numpy as np
 import base64
 from PIL import Image
 from io import BytesIO
-import pymongo
-from bson import ObjectId
 import os
 from datetime import datetime, timedelta
 import logging
 import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
-import pickle
-import hashlib
-import redis
-from functools import wraps
-import uuid
+from concurrent.futures import ThreadPoolExecutor, as_completed
+from functools import wraps, lru_cache
 from dotenv import load_dotenv
+import multiprocessing
+import cv2
+import psutil
+import gc
+from collections import defaultdict
+import signal
+import sys
+
+import io
+
+# Fix Windows console encoding for emojis
+if sys.platform == 'win32':
+    sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
+    sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8')
+# Import YOLO detector (instead of CNN)
+from AI import YOLOSpoofDetector
+
 load_dotenv()
 
+
+# This is app.py file
+
+
+# Initialize YOLO spoof detector
+spoof_detector = YOLOSpoofDetector(
+    model_path='models/best10000Train.pt',
+    confidence_threshold=0.8
+)
+
+
+# ============================================================================
+# HIGH-PERFORMANCE CONFIGURATION FOR 500+ CONCURRENT STUDENTS
+# ============================================================================
+CPU_COUNT = multiprocessing.cpu_count()
+OPTIMAL_WORKERS = min(CPU_COUNT * 16, 256)      # Massive parallelism
+FACE_WORKERS = min(CPU_COUNT * 8, 128)          # Face processing workers
+LIVENESS_WORKERS = min(CPU_COUNT * 4, 64)     
 
 app = Flask(__name__)
 CORS(app)
 
-# MongoDB connection
+# Flask optimizations
+app.config['MAX_CONTENT_LENGTH'] = 16 * 1024 * 1024
+app.config['JSONIFY_PRETTYPRINT_REGULAR'] = False
+app.config['JSON_SORT_KEYS'] = False
 
+# ============================================================================
+# MONGODB CONNECTION WITH AGGRESSIVE POOLING
+# ============================================================================
 MONGO_URI = os.environ.get("MONGO_URI")
-client = MongoClient(MONGO_URI)
+client = MongoClient(
+    MONGO_URI,
+    maxPoolSize=500,              # Support 500 concurrent connections
+    minPoolSize=50,
+    maxIdleTimeMS=45000,
+    waitQueueTimeoutMS=3000,
+    socketTimeoutMS=20000,
+    connectTimeoutMS=20000,
+    serverSelectionTimeoutMS=20000,
+    retryWrites=True,
+    compressors=['zlib'],
+    readPreference='primaryPreferred'
+)
 db = client['test']
 students_collection = db['attendstudents']
 face_encodings_collection = db['faceencodings']
 
-# Redis connection for caching (optional but recommended for high performance)
-try:
-    redis_client = redis.Redis(host='localhost', port=6379, db=0, decode_responses=False)
-    redis_client.ping()
-    USE_REDIS = True
-except:
-    USE_REDIS = False
-    print("Redis not available, using in-memory cache only")
+# ============================================================================
+# LOGGING CONFIGURATION
+# ============================================================================
+import sys
 
-# Configure logging
-logging.basicConfig(level=logging.INFO)
+# Create UTF-8 stream handler for console
+console_handler = logging.StreamHandler(sys.stdout)
+console_handler.setLevel(logging.INFO)
+console_formatter = logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s')
+console_handler.setFormatter(console_formatter)
+
+# File handler (already UTF-8 by default)
+file_handler = logging.FileHandler('face_attendance.log', mode='a', encoding='utf-8')
+file_handler.setLevel(logging.INFO)
+file_handler.setFormatter(console_formatter)
+
+logging.basicConfig(
+    level=logging.INFO,
+    handlers=[console_handler, file_handler]
+)
+
 logger = logging.getLogger(__name__)
 
-# Performance optimized cache with Redis support
-class HighPerformanceFaceCache:
-    def __init__(self, cache_duration_minutes=30):
-        self.memory_cache = {}  # studentId -> encoding
-        self.metadata_cache = {}  # studentId -> metadata
-        self.encoding_matrix = None  # Vectorized matrix for batch processing
-        self.student_ids_order = []  # Maintain order for matrix operations
+# ============================================================================
+# PERFORMANCE MONITORING
+# ============================================================================
+class PerformanceMonitor:
+    def __init__(self):
+        self.request_count = 0
+        self.total_time = 0
+        self.active_requests = 0
+        self.errors = 0
+        self.lock = threading.Lock()
+        
+    def start(self):
+        with self.lock:
+            self.active_requests += 1
+            self.request_count += 1
+            
+    def end(self, processing_time, success=True):
+        with self.lock:
+            self.active_requests -= 1
+            self.total_time += processing_time
+            if not success:
+                self.errors += 1
+                
+    def stats(self):
+        with self.lock:
+            avg = self.total_time / max(self.request_count, 1)
+            return {
+                'total_requests': self.request_count,
+                'active_requests': self.active_requests,
+                'avg_time_seconds': round(avg, 3),
+                'error_rate_percent': round(self.errors / max(self.request_count, 1) * 100, 2),
+                'requests_per_second': round(self.request_count / max(self.total_time, 1), 2)
+            }
+
+perf_monitor = PerformanceMonitor()
+
+# ============================================================================
+# ULTRA-HIGH PERFORMANCE FACE CACHE
+# ============================================================================
+class FaceCache:
+    def __init__(self):
+        self.memory_cache = {}
+        self.metadata_cache = {}
+        self.encoding_matrix = None
+        self.student_ids = []
         self.last_updated = None
-        self.cache_duration = timedelta(minutes=cache_duration_minutes)
         self.lock = threading.RLock()
         self.is_loading = False
         self.cache_hits = 0
         self.cache_misses = 0
         
-    def _get_cache_key(self, student_id):
-        return f"face_encoding:{student_id}"
-    
-    def _get_metadata_key(self, student_id):
-        return f"face_metadata:{student_id}"
-    
-    def is_cache_valid(self):
-        if self.last_updated is None:
-            return False
-        return datetime.now() - self.last_updated < self.cache_duration
-    
-    def _rebuild_encoding_matrix(self):
-        """Rebuild the vectorized encoding matrix for ultra-fast batch processing"""
-        if not self.memory_cache:
-            self.encoding_matrix = None
-            self.student_ids_order = []
-            return
-            
-        self.student_ids_order = list(self.memory_cache.keys())
-        encodings_list = [self.memory_cache[sid] for sid in self.student_ids_order]
-        self.encoding_matrix = np.array(encodings_list, dtype=np.float64)
-        logger.info(f"Rebuilt encoding matrix: {self.encoding_matrix.shape} - Memory: {self.encoding_matrix.nbytes/1024/1024:.1f}MB")
-    
-    def load_cache_from_db(self):
-        """High-performance cache loading with chunking"""
+    def load_from_db(self):
+        """Load all face encodings from database"""
         with self.lock:
             if self.is_loading:
                 return
-                
             self.is_loading = True
+        
+        try:
+            start = time.time()
+            logger.info("Loading face encodings from database...")
             
-            try:
-                logger.info("Loading face encodings from database...")
-                start_time = time.time()
-                
-                CHUNK_SIZE = 100
-                faces_cursor = face_encodings_collection.find(
-                    {'isActive': True}, 
-                    {'studentId': 1, 'faceEncoding': 1, 'name': 1, 'rollNo': 1, 'division': 1, 'year': 1, 'registeredAt': 1}
-                ).batch_size(CHUNK_SIZE)
-                
-                new_cache = {}
-                new_metadata = {}
-                loaded_count = 0
-                
-                for face in faces_cursor:
-                    student_id = face['studentId']
-                    
-                    # Convert to optimized numpy array
-                    encoding_array = np.array(face['faceEncoding'], dtype=np.float64)
-                    
-                    # Validate encoding
-                    if encoding_array.shape[0] != 128:
-                        logger.warning(f"Invalid encoding shape for student {student_id}: {encoding_array.shape}")
-                        continue
-                    
-                    new_cache[student_id] = encoding_array
-                    new_metadata[student_id] = {
-                        'name': face['name'],
-                        'rollNo': face['rollNo'],
-                        'division': face['division'],
-                        'year': face['year'],
-                        'registeredAt': face.get('registeredAt')
-                    }
-                    
-                    # Cache in Redis if available
-                    if USE_REDIS:
-                        try:
-                            redis_client.setex(
-                                self._get_cache_key(student_id),
-                                int(self.cache_duration.total_seconds()),
-                                pickle.dumps(encoding_array)
-                            )
-                            redis_client.setex(
-                                self._get_metadata_key(student_id),
-                                int(self.cache_duration.total_seconds()),
-                                pickle.dumps(new_metadata[student_id])
-                            )
-                        except Exception as e:
-                            logger.warning(f"Redis cache error: {e}")
-                    
-                    loaded_count += 1
-                    
-                    # Log progress for large datasets
-                    if loaded_count % 100 == 0:
-                        logger.info(f"Loaded {loaded_count} face encodings...")
-                
+            cursor = face_encodings_collection.find(
+                {'isActive': True},
+                {'studentId': 1, 'faceEncoding': 1, 'name': 1, 'rollNo': 1, 'division': 1, 'year': 1}
+            )
+            
+            faces = list(cursor)
+            logger.info(f"Fetched {len(faces)} face records")
+            
+            # Process in parallel
+            def process_chunk(chunk):
+                cache = {}
+                metadata = {}
+                for face in chunk:
+                    try:
+                        sid = face['studentId']
+                        enc = np.array(face['faceEncoding'], dtype=np.float32)
+                        if enc.shape[0] == 128:
+                            cache[sid] = enc
+                            metadata[sid] = {
+                                'name': face.get('name'),
+                                'rollNo': face.get('rollNo'),
+                                'division': face.get('division'),
+                                'year': face.get('year')
+                            }
+                    except Exception as e:
+                        logger.warning(f"Error processing face: {e}")
+                return cache, metadata
+            
+            chunk_size = max(1, len(faces) // FACE_WORKERS)
+            chunks = [faces[i:i+chunk_size] for i in range(0, len(faces), chunk_size)]
+            
+            new_cache = {}
+            new_metadata = {}
+            
+            with ThreadPoolExecutor(max_workers=FACE_WORKERS) as executor:
+                futures = [executor.submit(process_chunk, chunk) for chunk in chunks]
+                for future in as_completed(futures):
+                    cache, metadata = future.result()
+                    new_cache.update(cache)
+                    new_metadata.update(metadata)
+            
+            # Update cache
+            with self.lock:
                 self.memory_cache = new_cache
                 self.metadata_cache = new_metadata
                 self.last_updated = datetime.now()
-                
-                # Rebuild optimized matrix
-                self._rebuild_encoding_matrix()
-                
-                load_time = time.time() - start_time
-                logger.info(f"Successfully loaded {len(self.memory_cache)} face encodings in {load_time:.2f}s")
-                
-            except Exception as e:
-                logger.error(f"Error loading cache: {str(e)}")
-                raise e
-            finally:
-                self.is_loading = False
+                self._rebuild_matrix()
+            
+            elapsed = time.time() - start
+            logger.info(f" Loaded {len(self.memory_cache)} encodings in {elapsed:.2f}s")
+            
+        except Exception as e:
+            logger.error(f"Cache loading error: {e}")
+        finally:
+            self.is_loading = False
     
-    def get_student_encoding(self, student_id):
-        """Get encoding for specific student with Redis fallback"""
+    def _rebuild_matrix(self):
+        """Build numpy matrix for vectorized operations"""
+        if not self.memory_cache:
+            self.encoding_matrix = None
+            self.student_ids = []
+            return
+        
+        self.student_ids = list(self.memory_cache.keys())
+        n = len(self.student_ids)
+        self.encoding_matrix = np.empty((n, 128), dtype=np.float32)
+        
+        for i, sid in enumerate(self.student_ids):
+            self.encoding_matrix[i] = self.memory_cache[sid]
+        
+        logger.debug(f"Matrix shape: {self.encoding_matrix.shape}")
+    
+    def match_face(self, encoding, threshold=0.4):
+        """Ultra-fast vectorized face matching"""
         with self.lock:
-            # Try memory cache first
+            if self.encoding_matrix is None or len(self.encoding_matrix) == 0:
+                return False, None
+            
+            try:
+                enc32 = encoding.astype(np.float32)
+                distances = np.linalg.norm(self.encoding_matrix - enc32, axis=1)
+                min_idx = np.argmin(distances)
+                min_dist = distances[min_idx]
+                
+                if min_dist <= threshold:
+                    sid = self.student_ids[min_idx]
+                    meta = self.metadata_cache[sid]
+                    return True, {
+                    'studentId': sid,
+                    'name': meta.get('name'),
+                    'rollNo': meta.get('rollNo'),
+                    'distance': float(min_dist),
+                    'confidence': float(1 - min_dist),
+                    'similarity': float(1 - min_dist),  # ✅ ADD THIS for frontend
+                    'metadata': meta
+                    }
+                return False, None
+            except Exception as e:
+                logger.error(f"Match error: {e}")
+                return False, None
+    
+    def get_encoding(self, student_id):
+        """Get encoding for specific student"""
+        with self.lock:
             if student_id in self.memory_cache:
                 self.cache_hits += 1
                 return self.memory_cache[student_id], self.metadata_cache.get(student_id)
             
-            # Try Redis cache
-            if USE_REDIS:
-                try:
-                    cached_encoding = redis_client.get(self._get_cache_key(student_id))
-                    cached_metadata = redis_client.get(self._get_metadata_key(student_id))
-                    
-                    if cached_encoding and cached_metadata:
-                        encoding = pickle.loads(cached_encoding)
-                        metadata = pickle.loads(cached_metadata)
-                        
-                        # Update memory cache
-                        self.memory_cache[student_id] = encoding
-                        self.metadata_cache[student_id] = metadata
-                        
-                        self.cache_hits += 1
-                        return encoding, metadata
-                except Exception as e:
-                    logger.warning(f"Redis retrieval error: {e}")
-            
-            # Cache miss - load from database
             self.cache_misses += 1
-            try:
-                face_doc = face_encodings_collection.find_one(
-                    {'studentId': student_id, 'isActive': True},
-                    {'faceEncoding': 1, 'name': 1, 'rollNo': 1, 'division': 1, 'year': 1, 'registeredAt': 1}
-                )
-                
-                if face_doc:
-                    encoding = np.array(face_doc['faceEncoding'], dtype=np.float64)
-                    metadata = {
-                        'name': face_doc['name'],
-                        'rollNo': face_doc['rollNo'],
-                        'division': face_doc['division'],
-                        'year': face_doc['year'],
-                        'registeredAt': face_doc.get('registeredAt')
-                    }
-                    
-                    # Update caches
-                    self.memory_cache[student_id] = encoding
-                    self.metadata_cache[student_id] = metadata
-                    
-                    if USE_REDIS:
-                        try:
-                            redis_client.setex(
-                                self._get_cache_key(student_id),
-                                int(self.cache_duration.total_seconds()),
-                                pickle.dumps(encoding)
-                            )
-                            redis_client.setex(
-                                self._get_metadata_key(student_id),
-                                int(self.cache_duration.total_seconds()),
-                                pickle.dumps(metadata)
-                            )
-                        except Exception as e:
-                            logger.warning(f"Redis cache update error: {e}")
-                    
-                    return encoding, metadata
-                
-                return None, None
-                
-            except Exception as e:
-                logger.error(f"Database retrieval error: {e}")
-                return None, None
+            return self._load_from_db(student_id)
     
-    def get_all_encodings(self):
-        """Get all face encodings with automatic refresh"""
-        if not self.is_cache_valid() and not self.is_loading:
-            thread = threading.Thread(target=self.load_cache_from_db)
-            thread.daemon = True
-            thread.start()
+    def _load_from_db(self, student_id):
+        """Load single student from database"""
+        try:
+            doc = face_encodings_collection.find_one(
+                {'studentId': student_id, 'isActive': True},
+                {'faceEncoding': 1, 'name': 1, 'rollNo': 1, 'division': 1, 'year': 1}
+            )
             
-            # For first load, wait briefly
-            if not self.memory_cache:
-                thread.join(timeout=5)
-        
-        with self.lock:
-            return self.memory_cache.copy(), self.metadata_cache.copy()
+            if doc:
+                enc = np.array(doc['faceEncoding'], dtype=np.float32)
+                meta = {
+                    'name': doc.get('name'),
+                    'rollNo': doc.get('rollNo'),
+                    'division': doc.get('division'),
+                    'year': doc.get('year')
+                }
+                
+                with self.lock:
+                    self.memory_cache[student_id] = enc
+                    self.metadata_cache[student_id] = meta
+                
+                return enc, meta
+            return None, None
+        except Exception as e:
+            logger.error(f"DB load error: {e}")
+            return None, None
     
     def add_encoding(self, student_id, encoding, metadata):
-        """Add or update encoding with Redis sync"""
+        """Add/update encoding in cache"""
         with self.lock:
-            self.memory_cache[student_id] = encoding
+            self.memory_cache[student_id] = encoding.astype(np.float32)
             self.metadata_cache[student_id] = metadata
-            
-            if USE_REDIS:
-                try:
-                    redis_client.setex(
-                        self._get_cache_key(student_id),
-                        int(self.cache_duration.total_seconds()),
-                        pickle.dumps(encoding)
-                    )
-                    redis_client.setex(
-                        self._get_metadata_key(student_id),
-                        int(self.cache_duration.total_seconds()),
-                        pickle.dumps(metadata)
-                    )
-                except Exception as e:
-                    logger.warning(f"Redis add error: {e}")
-            
-            self._rebuild_encoding_matrix()
+            self._rebuild_matrix()
     
-    def remove_encoding(self, student_id):
-        """Remove encoding from all caches"""
+    def stats(self):
+        return {
+            'cached_faces': len(self.memory_cache),
+            'cache_hits': self.cache_hits,
+            'cache_misses': self.cache_misses,
+            'hit_rate': round(self.cache_hits / max(self.cache_hits + self.cache_misses, 1) * 100, 2),
+            'last_updated': self.last_updated.isoformat() if self.last_updated else None
+        }
+
+face_cache = FaceCache()
+
+# ============================================================================
+# THREAD POOLS FOR PARALLEL PROCESSING
+# ============================================================================
+main_executor = ThreadPoolExecutor(max_workers=OPTIMAL_WORKERS, thread_name_prefix="Main")
+face_executor = ThreadPoolExecutor(max_workers=FACE_WORKERS, thread_name_prefix="Face")
+liveness_executor = ThreadPoolExecutor(max_workers=LIVENESS_WORKERS, thread_name_prefix="Liveness")
+
+# ============================================================================
+# RATE LIMITING (MEMORY-BASED, NO REDIS)
+# ============================================================================
+class RateLimiter:
+    def __init__(self):
+        self.requests = defaultdict(list)
+        self.lock = threading.Lock()
+    
+    def check(self, client_ip, max_requests, window):
+        now = time.time()
         with self.lock:
-            if student_id in self.memory_cache:
-                del self.memory_cache[student_id]
-            if student_id in self.metadata_cache:
-                del self.metadata_cache[student_id]
-            
-            if USE_REDIS:
-                try:
-                    redis_client.delete(self._get_cache_key(student_id))
-                    redis_client.delete(self._get_metadata_key(student_id))
-                except Exception as e:
-                    logger.warning(f"Redis delete error: {e}")
-            
-            self._rebuild_encoding_matrix()
+            reqs = self.requests[client_ip]
+            reqs[:] = [t for t in reqs if now - t < window]
+            if len(reqs) >= max_requests:
+                return False
+            reqs.append(now)
+            return True
 
-# Global high-performance cache instance
-face_cache = HighPerformanceFaceCache()
+rate_limiter = RateLimiter()
 
-# Optimized thread pool
-executor = ThreadPoolExecutor(max_workers=16, thread_name_prefix="FaceProcessor")
-
-# Rate limiting decorator
-def rate_limit(max_requests=10, time_window=60):
-    request_counts = {}
-    
+def rate_limit(max_req=50, window=60):
     def decorator(f):
         @wraps(f)
         def wrapper(*args, **kwargs):
-            client_ip = request.remote_addr
-            current_time = time.time()
-            
-            if client_ip not in request_counts:
-                request_counts[client_ip] = []
-            
-            # Clean old requests
-            request_counts[client_ip] = [
-                req_time for req_time in request_counts[client_ip] 
-                if current_time - req_time < time_window
-            ]
-            
-            if len(request_counts[client_ip]) >= max_requests:
-                return jsonify({
-                    'success': False, 
-                    'message': 'Rate limit exceeded. Please try again later.'
-                }), 429
-            
-            request_counts[client_ip].append(current_time)
+            ip = request.remote_addr
+            if not rate_limiter.check(ip, max_req, window):
+                return jsonify({'success': False, 'message': 'Rate limit exceeded'}), 429
             return f(*args, **kwargs)
-        
         return wrapper
     return decorator
 
-def decode_base64_image(base64_string):
-    """Optimized image decoding with validation"""
+# ============================================================================
+# IMAGE PROCESSING UTILITIES
+# ============================================================================
+@lru_cache(maxsize=128)
+def get_optimal_size(w, h, max_size=800):
+    if w <= max_size and h <= max_size:
+        return w, h
+    ratio = min(max_size/w, max_size/h)
+    return int(w*ratio), int(h*ratio)
+
+def decode_image(base64_string):
+    """Decode base64 image to numpy array"""
     try:
         if ',' in base64_string:
             base64_string = base64_string.split(',')[1]
         
-        # Decode and validate
-        image_data = base64.b64decode(base64_string)
-        if len(image_data) > 10 * 1024 * 1024:  # 10MB limit
-            raise ValueError("Image too large")
+        data = base64.b64decode(base64_string)
+        if len(data) > 10 * 1024 * 1024:
+            return None, "Image too large (max 10MB)"
         
-        image = Image.open(BytesIO(image_data))
+        img = Image.open(BytesIO(data))
+        if img.mode != 'RGB':
+            img = img.convert('RGB')
         
-        if image.mode != 'RGB':
-            image = image.convert('RGB')
+        w, h = img.size
+        opt_w, opt_h = get_optimal_size(w, h)
+        if w != opt_w or h != opt_h:
+            img = img.resize((opt_w, opt_h), Image.Resampling.LANCZOS)
         
-        image_array = np.array(image)
-        return image_array
+        return np.array(img, dtype=np.uint8), None
     except Exception as e:
-        logger.error(f"Error decoding image: {str(e)}")
-        return None
+        logger.error(f"Image decode error: {e}")
+        return None, f"Invalid image: {str(e)}"
 
-def extract_face_encoding_secure(image_array):
-    """SECURE face encoding extraction with higher quality"""
+def extract_face_encoding(image_array):
+    """Extract face encoding from image"""
     try:
-        # Resize for quality (not too aggressive)
-        height, width = image_array.shape[:2]
-        if width > 600:
-            scale = 600 / width
-            new_width = int(width * scale)
-            new_height = int(height * scale)
-            image_pil = Image.fromarray(image_array)
-            image_pil = image_pil.resize((new_width, new_height), Image.Resampling.LANCZOS)
-            image_array = np.array(image_pil)
-        
-        # HIGH-QUALITY face detection
-        face_locations = face_recognition.face_locations(
-            image_array,
-            number_of_times_to_upsample=1,
+        locations = face_recognition.face_locations(
+            image_array, 
+            number_of_times_to_upsample=0, 
             model="hog"
         )
         
-        if not face_locations:
-            return None, "No face detected in image"
+        if not locations:
+            return None, "No face detected"
+        if len(locations) > 1:
+            return None, "Multiple faces detected"
         
-        if len(face_locations) > 1:
-            return None, "Multiple faces detected. Please ensure only one face is visible"
-        
-        # HIGH-QUALITY encoding with large model
-        face_encodings = face_recognition.face_encodings(
-            image_array,
-            face_locations,
+        encodings = face_recognition.face_encodings(
+            image_array, 
+            locations, 
             num_jitters=1,
-            model="large"  # Use large model for better accuracy
+            model="small"
         )
         
-        if not face_encodings:
+        if not encodings:
             return None, "Could not extract face features"
         
-        return face_encodings[0], None
-        
+        return encodings[0].astype(np.float32), None
     except Exception as e:
-        logger.error(f"Error extracting face encoding: {str(e)}")
-        return None, f"Face processing error: {str(e)}"
+        logger.error(f"Face encoding error: {e}")
+        return None, f"Processing error: {str(e)}"
 
-def check_face_duplicate_strict(new_encoding, exclude_student_id=None, similarity_threshold=0.45):
-    """STRICT duplicate detection using face_recognition distance"""
-    try:
-        cached_encodings, cached_metadata = face_cache.get_all_encodings()
-        
-        if not cached_encodings:
-            return False, None
-        
-        # Remove excluded student
-        if exclude_student_id and exclude_student_id in cached_encodings:
-            cached_encodings = {k: v for k, v in cached_encodings.items() if k != exclude_student_id}
-            cached_metadata = {k: v for k, v in cached_metadata.items() if k != exclude_student_id}
-        
-        if not cached_encodings:
-            return False, None
-        
-        # Use face_recognition's distance calculation
-        student_ids = list(cached_encodings.keys())
-        known_encodings = [cached_encodings[sid] for sid in student_ids]
-        
-        # Calculate distances using face_recognition
-        distances = face_recognition.face_distance(known_encodings, new_encoding)
-        
-        # Find best match (smallest distance)
-        min_distance_index = np.argmin(distances)
-        min_distance = distances[min_distance_index]
-        
-        logger.info(f"Duplicate check - Best match distance: {min_distance:.4f}, Threshold: {similarity_threshold}")
-        
-        if min_distance <= similarity_threshold:  # Lower distance = better match
-            duplicate_student_id = student_ids[min_distance_index]
-            duplicate_metadata = cached_metadata[duplicate_student_id]
-            similarity = 1 - min_distance
-            return True, {
-                'studentId': duplicate_student_id,
-                'name': duplicate_metadata.get('name'),
-                'rollNo': duplicate_metadata.get('rollNo'),
-                'similarity': float(similarity),
-                'distance': float(min_distance)
-            }
-        
-        return False, None
-        
-    except Exception as e:
-        logger.error(f"Error checking face duplicates: {str(e)}")
-        return False, None
+# ============================================================================
+# API ROUTES
+# ============================================================================
 
-# FIXED ROUTES FROM YOUR DOCUMENT
+@app.route('/api/face/verify-attendance', methods=['POST'])
+@rate_limit(max_req=100, window=60)
+def verify_attendance():
+    """
+    MAIN ENDPOINT: Verify student attendance with liveness check
+    Flow: Image → Liveness Check → Face Recognition → Return Result
+    """
+    start = time.time()
+    perf_monitor.start()
+    
+    # Initialize default values for error handling
+    is_real = False
+    live_conf = 0.0
+    live_class = 'unknown'
 
-@app.route('/api/face/pre-validate', methods=['POST'])
-@rate_limit(max_requests=15, time_window=60)
-def pre_validate_face():
-    """Pre-validate face image quality before registration"""
+    
+    
     try:
         data = request.json
         image_data = data.get('imageData')
+        student_id = data.get('studentId')
         
-        if not image_data:
-            return jsonify({'success': False, 'message': 'Image data required'}), 400
+        if not image_data or not student_id:
+            return jsonify({'success': False, 'message': 'Image and student ID required'}), 400
         
-        # Process image
-        image_array = decode_base64_image(image_data)
-        if image_array is None:
-            return jsonify({
-                'success': False, 
-                'message': 'Invalid image format',
-                'suggestions': ['Ensure image is in JPEG/PNG format', 'Check image is not corrupted']
-            }), 400
-        
-        # Comprehensive face validation
+        # Validate student ID
         try:
-            # Check image dimensions
-            height, width = image_array.shape[:2]
-            if width < 200 or height < 200:
-                return jsonify({
-                    'success': False,
-                    'message': 'Image resolution too low',
-                    'suggestions': ['Use higher resolution image (minimum 200x200)', 'Move closer to camera']
-                }), 400
-            
-            # Detect faces with detailed analysis
-            face_locations = face_recognition.face_locations(
-                image_array,
-                number_of_times_to_upsample=1,
-                model="hog"
-            )
-            
-            if not face_locations:
-                return jsonify({
-                    'success': False,
-                    'message': 'No face detected in image',
-                    'suggestions': [
-                        'Ensure proper lighting',
-                        'Face the camera directly',
-                        'Remove obstructions (sunglasses, mask)',
-                        'Move closer to camera'
-                    ]
-                }), 400
-            
-            if len(face_locations) > 1:
-                return jsonify({
-                    'success': False,
-                    'message': f'Multiple faces detected ({len(face_locations)} faces)',
-                    'suggestions': [
-                        'Ensure only one person is in the image',
-                        'Remove other people from camera view',
-                        'Focus camera on single face'
-                    ]
-                }), 400
-            
-            # Analyze face quality
-            face_top, face_right, face_bottom, face_left = face_locations[0]
-            face_width = face_right - face_left
-            face_height = face_bottom - face_top
-            face_area = face_width * face_height
-            total_area = width * height
-            face_ratio = face_area / total_area
-            
-            quality_issues = []
-            quality_score = 100
-            
-            # Face size validation
-            if face_ratio < 0.05:  # Face too small
-                quality_issues.append('Face appears too small in image')
-                quality_score -= 20
-            elif face_ratio > 0.8:  # Face too large/close
-                quality_issues.append('Face appears too close to camera')
-                quality_score -= 15
-            
-            # Face position validation
-            face_center_x = (face_left + face_right) / 2
-            face_center_y = (face_top + face_bottom) / 2
-            image_center_x = width / 2
-            image_center_y = height / 2
-            
-            if abs(face_center_x - image_center_x) > width * 0.2:
-                quality_issues.append('Face not centered horizontally')
-                quality_score -= 10
-            
-            if abs(face_center_y - image_center_y) > height * 0.2:
-                quality_issues.append('Face not centered vertically')
-                quality_score -= 10
-            
-            # Try to extract encoding for final validation
-            face_encodings = face_recognition.face_encodings(
-                image_array,
-                face_locations,
-                num_jitters=1,
-                model="large"  # Use large model for better quality
-            )
-            
-            if not face_encodings:
-                return jsonify({
-                    'success': False,
-                    'message': 'Could not extract face features',
-                    'suggestions': [
-                        'Improve lighting conditions',
-                        'Face camera directly',
-                        'Remove face coverings',
-                        'Ensure face is clearly visible'
-                    ]
-                }), 400
-            
-            # Success response with quality metrics
-            suggestions = []
-            if quality_score < 80:
-                suggestions.extend([
-                    'Consider retaking for better quality',
-                    'Ensure good lighting',
-                    'Position face in center of frame'
-                ])
-            
-            return jsonify({
-                'success': True,
-                'message': 'Face validation successful',
-                'quality': {
-                    'score': quality_score,
-                    'issues': quality_issues,
-                    'suggestions': suggestions,
-                    'face_ratio': round(face_ratio, 3),
-                    'face_dimensions': {
-                        'width': face_width,
-                        'height': face_height
-                    }
-                },
-                'ready_for_registration': quality_score >= 70
-            })
+            ObjectId(student_id)
+        except:
+            return jsonify({'success': False, 'message': 'Invalid student ID'}), 400
         
-        except Exception as e:
-            logger.error(f"Face validation error: {str(e)}")
+        # STEP 1: Decode image (parallel with getting student encoding)
+        def decode():
+            return decode_image(image_data)
+        
+        def get_encoding():
+            return face_cache.get_encoding(student_id)
+        
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            img_future = executor.submit(decode)
+            enc_future = executor.submit(get_encoding)
+            
+            image_array, img_err = img_future.result()
+            student_enc, student_meta = enc_future.result()
+        
+        if img_err:
+            print("this is image error")
+            return jsonify({'success': False, 'message': img_err}), 400
+        
+        if student_enc is None:
+            print("this is student enc error")
+            return jsonify({'success': False, 'message': 'Face not registered'}), 400
+        
+        # STEP 2: Liveness Check (in parallel with face encoding extraction)
+        def check_liveness():
+            try:
+                return spoof_detector.check_liveness(image_array)
+            except Exception as e:
+                logger.error(f"Liveness check error: {e}")
+                return False, 0.0, 'error'
+        
+        def extract_encoding():
+            return extract_face_encoding(image_array)
+        
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            live_future = executor.submit(check_liveness)
+            face_future = executor.submit(extract_encoding)
+            
+            is_real, live_conf, live_class = live_future.result()
+            unknown_enc, enc_err = face_future.result()
+      
+        
+        # Check liveness first
+        if not is_real:
+            elapsed = time.time() - start
+            perf_monitor.end(elapsed, False)
             return jsonify({
                 'success': False,
-                'message': 'Face analysis failed',
-                'suggestions': [
-                    'Try with different lighting',
-                    'Ensure face is clearly visible',
-                    'Check image quality'
-                ]
+                'message': 'Liveness check failed - Photo/screen detected',
+                'spoof_check': {
+                    'is_real': is_real,
+                    'confidence': float(live_conf),
+                    'confidence_percent': round(float(live_conf) * 100, 2),
+                    'class': live_class,
+                    'model': 'YOLO'
+                },
+                'processing_time': round(elapsed, 3)
             }), 400
-            
-    except Exception as e:
-        logger.error(f"Pre-validation error: {str(e)}")
-        return jsonify({
-            'success': False, 
-            'message': 'Server error during face validation'
-        }), 500
-
-@app.route('/api/face/check-duplicate', methods=['POST'])
-@rate_limit(max_requests=10, time_window=60)
-def check_face_duplicate():
-    """Check if a face is already registered by another student"""
-    try:
-        data = request.json
-        image_data = data.get('imageData')
-        exclude_student_id = data.get('excludeStudentId')
-        similarity_threshold = data.get('threshold', 0.45)  # STRICT threshold
         
-        if not image_data:
-            return jsonify({'success': False, 'message': 'Image data required'}), 400
-        
-        # Process image
-        image_array = decode_base64_image(image_data)
-        if image_array is None:
-            return jsonify({'success': False, 'message': 'Invalid image data'}), 400
-        
-        # Extract face encoding with higher quality
-        face_encoding, error = extract_face_encoding_secure(image_array)
-        if error:
+        if enc_err:
             return jsonify({
                 'success': False, 
-                'message': error,
-                'errorCode': 'FACE_EXTRACTION_FAILED'
+                'message': enc_err,
+                'spoof_check': {
+                    'is_real': is_real,
+                    'confidence': float(live_conf),
+                    'confidence_percent': round(float(live_conf) * 100, 2),
+                    'class': live_class,
+                    'model': 'YOLO'
+                }
             }), 400
         
-        # Check for duplicates using STRICT method
-        is_duplicate, duplicate_info = check_face_duplicate_strict(
-            face_encoding, 
-            exclude_student_id=exclude_student_id,
-            similarity_threshold=similarity_threshold
-        )
+        # STEP 3: Face matching
+        distance = float(np.linalg.norm(student_enc - unknown_enc))
+        threshold = 0.45
+        confidence = float(max(0, 1 - distance))
+        success = distance <= threshold
         
-        if is_duplicate:
-            logger.warning(f"Duplicate face detected - Similar to student: {duplicate_info['studentId']} with distance: {duplicate_info['distance']:.4f}")
+        elapsed = time.time() - start
+        perf_monitor.end(elapsed, success)
+        
+        # Prepare spoof_check data for response
+        spoof_check_data = {
+            'is_real': is_real,
+            'confidence': float(live_conf),
+            'confidence_percent': round(float(live_conf) * 100, 2),
+            'class': live_class,
+            'model': 'YOLO',
+            'threshold': spoof_detector.confidence_threshold
+        }
+        logger.info(f"Verify request: studentId={student_id}, imageSize={len(image_data) if image_data else 0}")
+        logger.info(f"Liveness result: real={is_real}, conf={live_conf}, class={live_class}")
+        logger.info(f"Face match: dist={distance}, threshold={threshold}, success={success}")
+        if success:
             return jsonify({
                 'success': True,
-                'isDuplicate': True,
-                'duplicate': {
-                    'studentId': duplicate_info['studentId'],
-                    'name': duplicate_info['name'],
-                    'rollNo': duplicate_info['rollNo'],
-                    'similarity': duplicate_info['similarity'],
-                    'distance': duplicate_info['distance'],
-                    'threshold': similarity_threshold
+                'message': 'Attendance verified successfully',
+                'confidence': confidence,
+                'distance': distance,
+                'spoof_check': spoof_check_data,
+                'student': {
+                    'studentId': student_id,
+                    'name': student_meta.get('name'),
+                    'rollNo': student_meta.get('rollNo'),
+                    'division': student_meta.get('division'),
+                    'year': student_meta.get('year')
                 },
-                'message': f'Face already registered by {duplicate_info["name"]} (Roll: {duplicate_info["rollNo"]})',
-                'errorCode': 'DUPLICATE_FACE'
+                'processing_time': round(elapsed, 3)
             })
+           
         else:
-            logger.info(f"No duplicate face detected for {'student: ' + exclude_student_id if exclude_student_id else 'new registration'}")
             return jsonify({
-                'success': True,
-                'isDuplicate': False,
-                'message': 'No duplicate face detected - safe to register',
-                'threshold': similarity_threshold
-            })
+                'success': False,
+                'message': 'Face verification failed',
+                'confidence': confidence,
+                'distance': distance,
+                'threshold': threshold,
+                'spoof_check': spoof_check_data,  # ✅ NOW INCLUDED IN FAILED RESPONSE
+                'processing_time': round(elapsed, 3)
+            }), 400  # ✅ Changed to 400 instead of 200
+      
             
     except Exception as e:
-        logger.error(f"Face duplicate check error: {str(e)}")
-        return jsonify({
+        elapsed = time.time() - start
+        perf_monitor.end(elapsed, False)
+        logger.error(f"Verification error: {e}")
+        
+        # Return error with spoof_check data if available
+        error_response = {
             'success': False, 
-            'message': 'Server error during duplicate check',
-            'errorCode': 'SERVER_ERROR'
-        }), 500
-
+            'message': 'Server error during verification',
+            'error': str(e)
+        }
+        
+        # Include spoof check data if it was captured
+        if is_real or live_conf > 0:
+            error_response['spoof_check'] = {
+                'is_real': is_real,
+                'confidence': float(live_conf),
+                'confidence_percent': round(float(live_conf) * 100, 2),
+                'class': live_class,
+                'model': 'YOLO'
+            }
+        print("❌ EXCEPTION OCCURRED:", e)
+        return jsonify(error_response), 500
+    
+    
 @app.route('/api/face/register', methods=['POST'])
-@rate_limit(max_requests=5, time_window=300)
+@rate_limit(max_req=20, window=300)
 def register_face():
-    """Register student's face with STRICT duplicate detection"""
+    """Register student face with duplicate detection (with debug logs)"""
+    start = time.time()
+    print("\n========= REGISTER FACE START =========")
+
     try:
+        print("1. Reading request JSON...")
         data = request.json
+        print("Raw request data:", data)
+
         student_id = data.get('studentId')
         image_data = data.get('imageData')
         student_info = data.get('studentInfo', {})
-        
-        if not student_id or not image_data:
-            return jsonify({'success': False, 'message': 'Student ID and image data required'}), 400
-        
-        # Validate student exists
-        try:
-            student_obj_id = ObjectId(student_id)
-            student = students_collection.find_one({'_id': student_obj_id})
-            if not student:
-                return jsonify({'success': False, 'message': 'Student not found'}), 404
-        except:
-            return jsonify({'success': False, 'message': 'Invalid student ID format'}), 400
 
-        # Process image with SECURE extraction
-        image_array = decode_base64_image(image_data)
-        if image_array is None:
-            return jsonify({'success': False, 'message': 'Invalid image data'}), 400
-        
-        # Extract face encoding with higher quality
-        face_encoding, error = extract_face_encoding_secure(image_array)
-        if error:
-            return jsonify({'success': False, 'message': error}), 400
-        
-        # STRICT duplicate detection with lower threshold
-        is_duplicate, duplicate_info = check_face_duplicate_strict(
-            face_encoding, 
-            exclude_student_id=student_id,
-            similarity_threshold=0.45  # STRICT threshold
-        )
-        
-        if is_duplicate:
+        print(f"Student ID: {student_id}")
+        print(f"Student Info: {student_info}")
+        print(f"Image data size: {len(image_data) if image_data else 'NO IMAGE'}")
+
+        # Check required fields
+        if not student_id or not image_data:
+            print("ERROR: Missing studentId or imageData")
+            return jsonify({'success': False, 'message': 'Student ID and image required'}), 400
+
+        # Validate student exists
+        print("2. Validating student ID...")
+        try:
+            obj_id = ObjectId(student_id)
+            student = students_collection.find_one({'_id': obj_id})
+            print("Student fetch result:", student)
+
+            if not student:
+                print("ERROR: Student not found")
+                return jsonify({'success': False, 'message': 'Student not found'}), 404
+
+        except Exception as e:
+            print("ERROR: Invalid student ID:", e)
+            return jsonify({'success': False, 'message': 'Invalid student ID'}), 400
+
+        # Decode image
+        print("3. Decoding base64 image...")
+        image_array, img_err = decode_image(image_data)
+        print("Decode result:", "OK" if img_err is None else img_err)
+
+        if img_err:
+            return jsonify({'success': False, 'message': img_err}), 400
+
+        print("Image shape:", image_array.shape)
+
+        # Liveness
+        print("4. Running liveness detection...")
+        is_real, live_conf, live_class = spoof_detector.check_liveness(image_array)
+        print(f"Liveness Result: {is_real}, Confidence: {live_conf}, Class: {live_class}")
+
+        if not is_real:
+            print("ERROR: Fake/spoof detected")
             return jsonify({
-                'success': False, 
-                'message': f'This face is already registered by {duplicate_info["name"]} (Roll No: {duplicate_info["rollNo"]}). Each face can only be registered once.',
-                'duplicate': duplicate_info,
-                'errorCode': 'DUPLICATE_FACE'
+                'success': False,
+                'message': 'Cannot register - Photo/screen detected',
+                'liveness': {'is_real': False, 'confidence': live_conf, 'class': live_class}
+            }), 400
+
+        # Face Encoding
+        print("5. Extracting face encoding...")
+        face_enc, enc_err = extract_face_encoding(image_array)
+        print("Encoding error:", enc_err)
+
+        if enc_err:
+            return jsonify({'success': False, 'message': enc_err}), 400
+
+        print("Encoding length:", len(face_enc))
+
+        # Check duplicates
+        print("6. Checking for duplicate faces...")
+        is_dup, dup_info = face_cache.match_face(face_enc, threshold=0.45)
+        print("Duplicate match result:", is_dup, dup_info)
+
+        if is_dup and dup_info['studentId'] != student_id:
+            print("ERROR: Duplicate face detected")
+            return jsonify({
+                'success': False,
+                'message': f"Face already registered by {dup_info['name']}",
+                'duplicate': dup_info
             }), 409
-        
-        # Check existing registration
-        existing_face = face_encodings_collection.find_one({'studentId': student_id})
-        
+
+        # Save to database
+        print("7. Saving encoding to database...")
+
+        existing = face_encodings_collection.find_one({'studentId': student_id})
+        print("Existing encoding?", bool(existing))
+
         face_data = {
             'studentId': student_id,
             'name': student_info.get('name', student.get('name')),
             'rollNo': student_info.get('rollNo', student.get('rollNo')),
             'division': student_info.get('division', student.get('division')),
             'year': student_info.get('year', student.get('year')),
-            'faceEncoding': face_encoding.tolist(),
+            'faceEncoding': face_enc.tolist(),
             'registeredAt': datetime.utcnow(),
-            'isActive': True,
-            'registrationIP': request.remote_addr,
-            'version': 3,  # Updated version for new security
-            'qualityScore': 'HIGH'  # Mark as high quality
+            'isActive': True
         }
-        
-        if existing_face:
-            face_encodings_collection.update_one(
-                {'studentId': student_id},
-                {'$set': face_data}
-            )
-            message = "Face encoding updated successfully"
+
+        if existing:
+            face_encodings_collection.update_one({'studentId': student_id}, {'$set': face_data})
+            msg = "Face updated successfully"
+            print("Updated existing face.")
         else:
             face_encodings_collection.insert_one(face_data)
-            message = "Face registered successfully"
-        
+            msg = "Face registered successfully"
+            print("Inserted new face.")
+
         # Update student record
+        print("8. Updating student collection...")
         students_collection.update_one(
-            {'_id': student_obj_id},
-            {'$set': {
-                'faceRegistered': True, 
-                'faceRegisteredAt': datetime.utcnow(),
-                'faceVersion': 3
-            }}
+            {'_id': obj_id},
+            {'$set': {'faceRegistered': True, 'faceRegisteredAt': datetime.utcnow()}}
         )
-        
-        # Update all caches immediately
+
+        # Update cache
+        print("9. Updating face cache...")
         metadata = {
             'name': face_data['name'],
             'rollNo': face_data['rollNo'],
             'division': face_data['division'],
-            'year': face_data['year'],
-            'registeredAt': face_data['registeredAt']
+            'year': face_data['year']
         }
-        face_cache.add_encoding(student_id, face_encoding, metadata)
-        
-        logger.info(f"Face registered for student: {student_id} ({student.get('name')})")
+        face_cache.add_encoding(student_id, face_enc, metadata)
+
+        elapsed = time.time() - start
+        print(f"✔ Completed in {elapsed:.3f}s")
+        print("========= REGISTER FACE END =========\n")
+
         return jsonify({
             'success': True,
-            'message': message,
+            'message': msg,
             'studentId': student_id,
-            'qualityLevel': 'HIGH'
+            'liveness': {'is_real': is_real, 'confidence': live_conf},
+            'processing_time': round(elapsed, 3)
         })
-        
-    except Exception as e:
-        logger.error(f"Face registration error: {str(e)}")
-        return jsonify({'success': False, 'message': 'Server error during face registration'}), 500
 
-@app.route('/api/face/verify-attendance', methods=['POST'])
-@rate_limit(max_requests=15, time_window=60)
-def verify_face_attendance_secure():
-    """ULTRA-SECURE face verification with STRICT threshold"""
-    try:
-        start_time = time.time()
-        
-        data = request.json
-        image_data = data.get('imageData')
-        student_id = data.get('studentId')
-        student_location = data.get('studentLocation')
-        
-        if not image_data or not student_id:
-            return jsonify({
-                'success': False, 
-                'message': 'Image data and student ID required for secure verification'
-            }), 400
-        
-        # Verify student exists and has face registered
-        try:
-            student_obj_id = ObjectId(student_id)
-            student = students_collection.find_one({'_id': student_obj_id})
-            if not student:
-                return jsonify({'success': False, 'message': 'Student not found'}), 404
-            
-            if not student.get('faceRegistered', False):
-                return jsonify({
-                    'success': False, 
-                    'message': 'No face registered for this student. Please register face first.'
-                }), 400
-                
-        except Exception as e:
-            return jsonify({'success': False, 'message': 'Invalid student ID'}), 400
-        
-        # Process image with SECURE extraction
-        image_array = decode_base64_image(image_data)
-        if image_array is None:
-            return jsonify({'success': False, 'message': 'Invalid image data'}), 400
-        
-        # Extract face encoding with higher quality
-        unknown_encoding, error = extract_face_encoding_secure(image_array)
-        if error:
-            return jsonify({'success': False, 'message': error}), 400
-        
-        # SECURE VERIFICATION: Only match against THIS student's face
-        student_encoding, student_metadata = face_cache.get_student_encoding(student_id)
-        
-        if student_encoding is None:
-            return jsonify({
-                'success': False, 
-                'message': 'Face not registered for this student'
-            }), 400
-        
-        # FIXED: Use proper face_recognition distance calculation
-        distance = face_recognition.face_distance([student_encoding], unknown_encoding)[0]
-        
-        # CRITICAL: Use STRICT threshold
-        STRICT_THRESHOLD = 0.4  # Much stricter threshold
-        confidence = 1 - distance
-        
-        processing_time = time.time() - start_time
-        
-        logger.info(f"Face verification - Student: {student_id}, Distance: {distance:.4f}, Confidence: {confidence:.4f}, Threshold: {STRICT_THRESHOLD}")
-        
-        if distance <= STRICT_THRESHOLD:  # Lower distance = better match
-            logger.info(f"✅ SECURE verification SUCCESS for student: {student_id} ({student.get('name')}) - distance: {distance:.4f}")
-            
-            return jsonify({
-                'success': True,
-                'message': 'Student identity verified successfully',
-                'confidence': float(confidence),
-                'distance': float(distance),
-                'threshold': STRICT_THRESHOLD,
-                'processingTime': round(processing_time, 3),
-                'student': {
-                    'studentId': student_id,
-                    'name': student_metadata.get('name'),
-                    'rollNo': student_metadata.get('rollNo'),
-                    'division': student_metadata.get('division'),
-                    'year': student_metadata.get('year')
-                },
-                'securityLevel': 'HIGH',
-                'verificationStrength': 'STRICT',
-                'timestamp': datetime.utcnow().isoformat()
-            })
-        else:
-            logger.warning(f"❌ SECURE verification FAILED for student: {student_id} - distance: {distance:.4f} (threshold: {STRICT_THRESHOLD})")
-            
-            return jsonify({
-                'success': False,
-                'message': f'Face verification failed - not a close enough match',
-                'confidence': float(confidence),
-                'distance': float(distance),
-                'threshold': STRICT_THRESHOLD,
-                'processingTime': round(processing_time, 3),
-                'securityLevel': 'HIGH',
-                'verificationStrength': 'STRICT',
-                'suggestions': [
-                    'Ensure good lighting',
-                    'Face camera directly', 
-                    'Remove glasses if possible',
-                    'Keep face centered and still'
-                ],
-                'timestamp': datetime.utcnow().isoformat()
-            })
-            
     except Exception as e:
-        logger.error(f"❌ SECURE face verification error: {str(e)}")
-        return jsonify({
-            'success': False, 
-            'message': 'Server error during secure face verification'
-        }), 500
+        print("❌ EXCEPTION OCCURRED:", e)
+        import traceback
+        traceback.print_exc()
 
-# EXISTING ROUTES WITH IMPROVEMENTS
-
-@app.route('/api/face/check-registration/<student_id>', methods=['GET'])
-@rate_limit(max_requests=20, time_window=60)
-def check_face_registration(student_id):
-    """Check if student has face registered"""
-    try:
-        if not student_id:
-            return jsonify({'success': False, 'message': 'Student ID required'}), 400
-        
-        # Check if face exists for this student
-        encoding, metadata = face_cache.get_student_encoding(student_id)
-        has_registration = encoding is not None
-        
-        return jsonify({
-            'success': True,
-            'hasRegistration': has_registration,
-            'studentId': student_id,
-            'metadata': metadata if has_registration else None
-        })
-        
-    except Exception as e:
-        logger.error(f"Error checking face registration: {str(e)}")
+        logger.error(f"Registration error: {e}")
         return jsonify({'success': False, 'message': 'Server error'}), 500
 
-# UTILITY ROUTES
-
-@app.route('/api/face/cache/refresh', methods=['POST'])
-def refresh_cache():
-    """Manually refresh the high-performance cache"""
+@app.route('/api/face/identify', methods=['POST'])
+@rate_limit(max_req=50, window=60)
+def identify_student():
+    """Identify student from face image"""
+    start = time.time()
+    
     try:
-        face_cache.load_cache_from_db()
-        return jsonify({'success': True, 'message': 'High-performance cache refreshed successfully'})
+        data = request.json
+        image_data = data.get('imageData')
+        threshold = data.get('threshold', 0.4)
+        
+        if not image_data:
+            return jsonify({'success': False, 'message': 'Image required'}), 400
+        
+        # Decode image
+        image_array, img_err = decode_image(image_data)
+        if img_err:
+            return jsonify({'success': False, 'message': img_err}), 400
+        
+        # Check liveness
+        is_real, live_conf, live_class = spoof_detector.check_liveness(image_array)
+        if not is_real:
+            return jsonify({
+                'success': False,
+                'message': 'Liveness check failed',
+                'liveness': {'is_real': False, 'confidence': live_conf}
+            }), 400
+        
+        # Extract encoding
+        unknown_enc, enc_err = extract_face_encoding(image_array)
+        if enc_err:
+            return jsonify({'success': False, 'message': enc_err}), 400
+        
+        # Match face
+        is_match, match_info = face_cache.match_face(unknown_enc, threshold)
+        
+        elapsed = time.time() - start
+        
+        if is_match:
+            return jsonify({
+                'success': True,
+                'identified': True,
+                'student': match_info,
+                'liveness': {'is_real': is_real, 'confidence': live_conf},
+                'processing_time': round(elapsed, 3)
+            })
+        else:
+            return jsonify({
+                'success': True,
+                'identified': False,
+                'message': 'No matching student found',
+                'processing_time': round(elapsed, 3)
+            })
+            
     except Exception as e:
-        logger.error(f"Cache refresh error: {str(e)}")
-        return jsonify({'success': False, 'message': 'Server error during cache refresh'}), 500
+        logger.error(f"Identification error: {e}")
+        return jsonify({'success': False, 'message': 'Server error'}), 500
 
-@app.route('/api/face/cache/stats', methods=['GET'])
-def cache_stats():
-    """Get comprehensive cache and performance statistics"""
+@app.route('/api/face/check-liveness', methods=['POST'])
+@rate_limit(max_req=100, window=60)
+def check_liveness_only():
+    """Check if face is real or fake (standalone liveness check)"""
     try:
-        stats = {
-            'cached_faces': len(face_cache.memory_cache),
-            'last_updated': face_cache.last_updated.isoformat() if face_cache.last_updated else None,
-            'cache_valid': face_cache.is_cache_valid(),
-            'is_loading': face_cache.is_loading,
-            'matrix_shape': face_cache.encoding_matrix.shape if face_cache.encoding_matrix is not None else None,
-            'memory_usage_mb': face_cache.encoding_matrix.nbytes/1024/1024 if face_cache.encoding_matrix is not None else 0,
-            'cache_hits': face_cache.cache_hits,
-            'cache_misses': face_cache.cache_misses,
-            'hit_rate_percent': round((face_cache.cache_hits / (face_cache.cache_hits + face_cache.cache_misses) * 100) if (face_cache.cache_hits + face_cache.cache_misses) > 0 else 0, 2),
-            'redis_available': USE_REDIS
-        }
-        return jsonify({'success': True, 'stats': stats})
-    except Exception as e:
-        logger.error(f"Cache stats error: {str(e)}")
-        return jsonify({'success': False, 'message': 'Error getting cache stats'}), 500
-
-@app.route('/api/health', methods=['GET'])
-def health_check():
-    """Comprehensive health check"""
-    try:
-        # Database health
-        db_healthy = True
-        try:
-            students_collection.find_one()
-        except:
-            db_healthy = False
+        data = request.json
+        image_data = data.get('imageData')
         
-        # Cache health
-        cache_healthy = not face_cache.is_loading
+        if not image_data:
+            return jsonify({'success': False, 'message': 'Image required'}), 400
         
-        # Redis health
-        redis_healthy = USE_REDIS
-        if USE_REDIS:
-            try:
-                redis_client.ping()
-            except:
-                redis_healthy = False
+        image_array, img_err = decode_image(image_data)
+        if img_err:
+            return jsonify({'success': False, 'message': img_err}), 400
         
-        overall_health = db_healthy and cache_healthy
+        is_real, confidence, class_name = spoof_detector.check_liveness(image_array)
         
         return jsonify({
             'success': True,
-            'healthy': overall_health,
-            'timestamp': datetime.utcnow().isoformat(),
-            'components': {
-                'database': db_healthy,
-                'cache': cache_healthy,
-                'redis': redis_healthy,
-                'thread_pool': executor._max_workers
+            'is_real': is_real,
+            'confidence': confidence,
+            'class': class_name,
+            'message': 'Real face detected' if is_real else 'Fake face detected (photo/screen)'
+        })
+        
+    except Exception as e:
+        logger.error(f"Liveness check error: {e}")
+        return jsonify({'success': False, 'message': 'Server error'}), 500
+
+@app.route('/api/face/validate', methods=['POST'])
+@rate_limit(max_req=100, window=60)
+def validate_face():
+    """Pre-validate face image quality with YOLO liveness detection"""
+    try:
+        print("\n--- validate_face() CALLED ---")
+
+        data = request.json
+        image_data = data.get('imageData')
+
+        if not image_data:
+            return jsonify({'success': False, 'message': 'Image required'}), 400
+
+        # STEP 1: Decode image
+        image_array, img_err = decode_image(image_data)
+        print("Image decoded:", "SUCCESS" if image_array is not None else "FAILED")
+
+        if img_err:
+            print("ERROR during decode_image():", img_err)
+            return jsonify({'success': False, 'message': img_err}), 400
+
+        # STEP 2: Check resolution
+        h, w = image_array.shape[:2]
+        print(f"Image resolution: width={w}, height={h}")
+
+        if w < 200 or h < 200:
+            print("ERROR: Resolution too low")
+            return jsonify({
+                'success': False,
+                'message': 'Image resolution too low',
+                'suggestions': ['Use higher resolution camera', 'Move closer to camera'],
+                'ready': False
+            }), 400
+
+        # STEP 3: YOLO Liveness Detection
+        is_real, live_conf, live_class = spoof_detector.check_liveness(image_array)
+        print(f"YOLO result: is_real={is_real}, confidence={live_conf:.3f}, class={live_class}")
+
+        if not is_real:
+            print("ERROR: Spoof detected by YOLO")
+            return jsonify({
+                'success': False,
+                'message': 'Fake face detected (photo/video/screen)',
+                'spoof_check': {
+                    'is_real': is_real,
+                    'confidence': round(live_conf, 3),
+                    'confidence_percent': round(live_conf * 100, 2),
+                    'class': live_class,
+                    'model': 'YOLO',
+                    'threshold': spoof_detector.confidence_threshold
+                },
+                'suggestions': [
+                    'Use live camera feed, not photos',
+                    'Ensure you are physically present',
+                    'Remove any screens or printed images'
+                ],
+                'ready': False
+            }), 400
+
+        # STEP 4: Face detection (rest of the validation logic)
+        print("Running face_recognition.face_locations()...")
+        locations = face_recognition.face_locations(image_array, model="hog")
+        print("Face locations found:", locations)
+
+        if not locations:
+            print("ERROR: No face detected")
+            return jsonify({
+                'success': False,
+                'message': 'No face detected',
+                'spoof_check': {
+                    'is_real': is_real,
+                    'confidence': round(live_conf, 3),
+                    'confidence_percent': round(live_conf * 100, 2),
+                    'class': live_class,
+                    'model': 'YOLO'
+                },
+                'suggestions': [
+                    'Ensure proper lighting',
+                    'Face camera directly',
+                    'Remove obstructions (mask, glasses, hat)'
+                ],
+                'ready': False
+            }), 400
+
+        if len(locations) > 1:
+            print("ERROR: Multiple faces detected:", len(locations))
+            return jsonify({
+                'success': False,
+                'message': f'{len(locations)} faces detected',
+                'spoof_check': {
+                    'is_real': is_real,
+                    'confidence': round(live_conf, 3),
+                    'confidence_percent': round(live_conf * 100, 2),
+                    'class': live_class,
+                    'model': 'YOLO'
+                },
+                'suggestions': ['Ensure only one person is in frame'],
+                'ready': False
+            }), 400
+
+        # STEP 5: Face quality scoring (keep existing code)
+        top, right, bottom, left = locations[0]
+        face_area = (right - left) * (bottom - top)
+        total_area = w * h
+        face_ratio = face_area / total_area
+
+        print(f"Face area: {face_area}, Total area: {total_area}, Ratio: {face_ratio:.3f}")
+
+        quality_score = 100
+        issues = []
+        suggestions = []
+
+        # Face size checks
+        if face_ratio < 0.05:
+            issues.append('Face too small')
+            suggestions.append('Move closer to camera')
+            quality_score -= 30
+        elif face_ratio > 0.8:
+            issues.append('Face too close')
+            suggestions.append('Move slightly away from camera')
+            quality_score -= 20
+
+        # Face position checks
+        face_center_x = (left + right) // 2
+        face_center_y = (top + bottom) // 2
+        img_center_x = w // 2
+        img_center_y = h // 2
+        
+        x_offset = abs(face_center_x - img_center_x) / w
+        y_offset = abs(face_center_y - img_center_y) / h
+
+        if x_offset > 0.3:
+            issues.append('Face not centered horizontally')
+            suggestions.append('Center your face in the frame')
+            quality_score -= 10
+        
+        if y_offset > 0.3:
+            issues.append('Face not centered vertically')
+            suggestions.append('Adjust camera height to eye level')
+            quality_score -= 10
+
+        # Brightness check
+        face_region = image_array[top:bottom, left:right]
+        avg_brightness = np.mean(face_region)
+        
+        if avg_brightness < 80:
+            issues.append('Image too dark')
+            suggestions.append('Improve lighting conditions')
+            quality_score -= 15
+        elif avg_brightness > 200:
+            issues.append('Image too bright')
+            suggestions.append('Reduce direct light or glare')
+            quality_score -= 10
+
+        print("Final quality score:", quality_score)
+
+        # Determine if ready (must pass YOLO + quality checks)
+        is_ready = (quality_score >= 70 and is_real)
+
+        response = {
+            'success': True,
+            'message': '✅ Validation successful' if is_ready else '⚠️ Please address issues',
+            'ready': is_ready,
+            'quality_score': quality_score,
+            'spoof_check': {
+                'is_real': is_real,
+                'confidence': round(live_conf, 3),
+                'confidence_percent': round(live_conf * 100, 2),
+                'class': live_class,
+                'model': 'YOLO',
+                'threshold': spoof_detector.confidence_threshold
             },
-            'performance': {
-                'cached_faces': len(face_cache.memory_cache),
-                'cache_hit_rate': face_cache.cache_hits / (face_cache.cache_hits + face_cache.cache_misses) * 100 if (face_cache.cache_hits + face_cache.cache_misses) > 0 else 0,
-                'memory_usage_mb': face_cache.encoding_matrix.nbytes/1024/1024 if face_cache.encoding_matrix is not None else 0
+            'face_detection': {
+                'detected': True,
+                'count': len(locations),
+                'face_ratio': round(face_ratio, 3),
+                'position': {
+                    'x_offset': round(x_offset, 3),
+                    'y_offset': round(y_offset, 3),
+                    'centered': x_offset < 0.3 and y_offset < 0.3
+                },
+                'brightness': round(avg_brightness, 1)
+            },
+            'issues': issues,
+            'suggestions': suggestions if not is_ready else []
+        }
+
+        print("Response:", response)
+        return jsonify(response)
+
+    except Exception as e:
+        print("EXCEPTION:", str(e))
+        logger.error(f"Validation error: {e}")
+        return jsonify({
+            'success': False,
+            'message': 'Validation error occurred',
+            'ready': False
+        }), 500
+
+
+
+@app.route('/api/face/check-duplicate', methods=['POST'])
+@rate_limit(max_req=30, window=60)
+def check_duplicate():
+    """Check if face is already registered"""
+    try:
+        data = request.json
+        image_data = data.get('imageData')
+        exclude_id = data.get('excludeStudentId')
+        threshold = data.get('threshold', 0.45)
+        
+        if not image_data:
+            return jsonify({'success': False, 'message': 'Image required'}), 400
+        
+        image_array, img_err = decode_image(image_data)
+        if img_err:
+            return jsonify({'success': False, 'message': img_err}), 400
+        
+        face_enc, enc_err = extract_face_encoding(image_array)
+        if enc_err:
+            return jsonify({'success': False, 'message': enc_err}), 400
+        
+        is_dup, dup_info = face_cache.match_face(face_enc, threshold)
+        
+        if is_dup and dup_info['studentId'] != exclude_id:
+            return jsonify({
+                'success': True,
+                'is_duplicate': True,
+                'duplicate': dup_info,
+                'message': f"Face already registered by {dup_info['name']}"
+            })
+        else:
+            return jsonify({
+                'success': True,
+                'is_duplicate': False,
+                'message': 'No duplicate found - safe to register'
+            })
+            
+    except Exception as e:
+        logger.error(f"Duplicate check error: {e}")
+        return jsonify({'success': False, 'message': 'Server error'}), 500
+    
+
+@app.route('/api/face/check-registration/<student_id>', methods=['GET'])
+@rate_limit(max_req=100, window=60)
+def check_registration(student_id):
+    """Check if student has face registered in MongoDB"""
+    try:
+        print(f"\n--- check_registration() CALLED for student_id: {student_id} ---")
+        
+        # Validate student ID format
+        try:
+            obj_id = ObjectId(student_id)
+            print(f"Valid ObjectId: {obj_id}")
+        except Exception as e:
+            print(f"ERROR: Invalid student ID format - {e}")
+            return jsonify({
+                'success': False,
+                'message': 'Invalid student ID format',
+                'has_registration': False
+            }), 400
+        
+        # STEP 1: Check if student exists in students collection
+        student = students_collection.find_one(
+            {'_id': obj_id},
+            {'name': 1, 'rollNo': 1, 'division': 1, 'year': 1, 'faceRegistered': 1, 'faceRegisteredAt': 1}
+        )
+        
+        if not student:
+            print(f"ERROR: Student not found in database")
+            return jsonify({
+                'success': False,
+                'message': 'Student not found',
+                'has_registration': False
+            }), 404
+        
+        print(f"Student found: {student.get('name')} ({student.get('rollNo')})")
+        
+        # STEP 2: Check face_encodings collection for actual face data
+        face_record = face_encodings_collection.find_one(
+            {'studentId': student_id, 'isActive': True},
+            {
+                'faceEncoding': 1,
+                'name': 1,
+                'rollNo': 1,
+                'division': 1,
+                'year': 1,
+                'registeredAt': 1,
+                'isActive': 1
+            }
+        )
+        
+        has_face = face_record is not None
+        print(f"Face record found in DB: {has_face}")
+        
+        # STEP 3: Verify face encoding is valid
+        if has_face:
+            try:
+                encoding = np.array(face_record.get('faceEncoding', []))
+                if encoding.shape[0] != 128:
+                    print(f"ERROR: Invalid face encoding length: {encoding.shape[0]}")
+                    has_face = False
+                else:
+                    print(f"✅ Valid face encoding found (128 dimensions)")
+            except Exception as e:
+                print(f"ERROR: Face encoding validation failed - {e}")
+                has_face = False
+        
+        # STEP 4: Check cache status (optional info)
+        cache_enc, cache_meta = face_cache.get_encoding(student_id)
+        in_cache = cache_enc is not None
+        print(f"Face in cache: {in_cache}")
+        
+        # STEP 5: Prepare response
+        response = {
+            'success': True,
+            'has_registration': has_face,
+            'student_id': student_id,
+            'student_info': {
+                'name': student.get('name'),
+                'rollNo': student.get('rollNo'),
+                'division': student.get('division'),
+                'year': student.get('year'),
+                'faceRegistered': student.get('faceRegistered', False)
+            }
+        }
+        
+        if has_face:
+            response['face_data'] = {
+                'registered_at': face_record.get('registeredAt').isoformat() if face_record.get('registeredAt') else None,
+                'is_active': face_record.get('isActive', False),
+                'in_cache': in_cache,
+                'name': face_record.get('name'),
+                'rollNo': face_record.get('rollNo')
+            }
+            response['message'] = 'Face registration found'
+            print(f"✅ Face registration confirmed for {student.get('name')}")
+        else:
+            response['message'] = 'No face registration found'
+            print(f"⚠️ No face registration for {student.get('name')}")
+        
+        # STEP 6: Sync student record if mismatch detected
+        if has_face and not student.get('faceRegistered'):
+            print("⚠️ Mismatch detected: Face exists but student.faceRegistered=False. Syncing...")
+            students_collection.update_one(
+                {'_id': obj_id},
+                {'$set': {
+                    'faceRegistered': True,
+                    'faceRegisteredAt': face_record.get('registeredAt', datetime.utcnow())
+                }}
+            )
+            print("✅ Student record synced")
+        
+        elif not has_face and student.get('faceRegistered'):
+            print("⚠️ Mismatch detected: No face but student.faceRegistered=True. Syncing...")
+            students_collection.update_one(
+                {'_id': obj_id},
+                {'$set': {'faceRegistered': False}, '$unset': {'faceRegisteredAt': ''}}
+            )
+            print("✅ Student record synced")
+        
+        print(f"Response: {response}")
+        return jsonify(response)
+        
+    except Exception as e:
+        print(f"EXCEPTION in check_registration: {str(e)}")
+        logger.error(f"Check registration error: {e}")
+        return jsonify({
+            'success': False,
+            'message': 'Server error while checking registration',
+            'has_registration': False
+        }), 500
+    
+
+@app.route('/api/face/batch-verify', methods=['POST'])
+@rate_limit(max_req=10, window=60)
+def batch_verify():
+    """Batch verification for multiple students"""
+    start = time.time()
+    
+    try:
+        data = request.json
+        requests_data = data.get('requests', [])
+        
+        if not requests_data or len(requests_data) > 50:
+            return jsonify({
+                'success': False,
+                'message': 'Invalid batch size (1-50 requests)'
+            }), 400
+        
+        def process_one(req):
+            try:
+                sid = req.get('studentId')
+                img_data = req.get('imageData')
+                
+                if not sid or not img_data:
+                    return {'studentId': sid, 'success': False, 'message': 'Missing data'}
+                
+                img_arr, img_err = decode_image(img_data)
+                if img_err:
+                    return {'studentId': sid, 'success': False, 'message': img_err}
+                
+                is_real, live_conf, _ = spoof_detector.check_liveness(img_arr)
+                if not is_real:
+                    return {'studentId': sid, 'success': False, 'message': 'Liveness check failed'}
+                
+                stu_enc, stu_meta = face_cache.get_encoding(sid)
+                if stu_enc is None:
+                    return {'studentId': sid, 'success': False, 'message': 'Not registered'}
+                
+                unk_enc, enc_err = extract_face_encoding(img_arr)
+                if enc_err:
+                    return {'studentId': sid, 'success': False, 'message': enc_err}
+                
+                dist = np.linalg.norm(stu_enc - unk_enc)
+                conf = max(0, 1 - dist)
+                success = dist <= 0.45
+                
+                return {
+                    'studentId': sid,
+                    'success': success,
+                    'confidence': float(conf),
+                    'distance': float(dist),
+                    'student': stu_meta if success else None
+                }
+            except Exception as e:
+                return {'studentId': req.get('studentId'), 'success': False, 'message': str(e)}
+        
+        with ThreadPoolExecutor(max_workers=min(len(requests_data), FACE_WORKERS)) as executor:
+            results = list(executor.map(process_one, requests_data))
+        
+        elapsed = time.time() - start
+        success_count = sum(1 for r in results if r['success'])
+        
+        return jsonify({
+            'success': True,
+            'results': results,
+            'summary': {
+                'total': len(requests_data),
+                'successful': success_count,
+                'failed': len(requests_data) - success_count,
+                'processing_time': round(elapsed, 3)
             }
         })
         
     except Exception as e:
-        logger.error(f"Health check error: {str(e)}")
+        logger.error(f"Batch verify error: {e}")
+        return jsonify({'success': False, 'message': 'Server error'}), 500
+
+@app.route('/api/system/status', methods=['GET'])
+def system_status():
+    """Get system performance metrics"""
+    try:
+        cache_stats = face_cache.stats()
+        perf_stats = perf_monitor.stats()
+        
+        memory = psutil.virtual_memory()
+        cpu = psutil.cpu_percent(interval=0.1)
+        
+        return jsonify({
+            'success': True,
+            'timestamp': datetime.utcnow().isoformat(),
+            'cache': cache_stats,
+            'performance': perf_stats,
+            'system': {
+                'cpu_percent': cpu,
+                'memory_percent': memory.percent,
+                'memory_available_gb': round(memory.available / (1024**3), 2),
+                'active_threads': threading.active_count(),
+                'workers': {
+                    'main': OPTIMAL_WORKERS,
+                    'face': FACE_WORKERS,
+                    'liveness': LIVENESS_WORKERS
+                }
+            },
+            'spoof_detection': spoof_detector.get_status()
+        })
+    except Exception as e:
+        logger.error(f"Status error: {e}")
+        return jsonify({'success': False, 'message': 'Error getting status'}), 500
+
+
+@app.route('/api/cache/refresh', methods=['POST'])
+def refresh_cache():
+    """Manually refresh face cache"""
+    try:
+        if face_cache.is_loading:
+            return jsonify({'success': False, 'message': 'Cache already loading'}), 400
+        
+        thread = threading.Thread(target=face_cache.load_from_db, daemon=True)
+        thread.start()
+        
+        return jsonify({'success': True, 'message': 'Cache refresh started'})
+    except Exception as e:
+        logger.error(f"Cache refresh error: {e}")
+        return jsonify({'success': False, 'message': 'Error refreshing cache'}), 500
+
+@app.route('/api/health', methods=['GET'])
+def health_check():
+    """Simple health check"""
+    try:
+        # Test MongoDB
+        students_collection.find_one()
+        
+        return jsonify({
+            'success': True,
+            'healthy': True,
+            'database': 'connected',
+            'cache_loaded': len(face_cache.memory_cache) > 0,
+            'liveness_enabled': spoof_detector.enabled
+        })
+    except Exception as e:
+        logger.error(f"Health check failed: {e}")
         return jsonify({
             'success': False,
             'healthy': False,
             'error': str(e)
         }), 500
 
-# Error handlers
+# ============================================================================
+# ERROR HANDLERS
+# ============================================================================
 @app.errorhandler(429)
-def ratelimit_handler(e):
-    return jsonify({
-        'success': False,
-        'message': 'Rate limit exceeded. Please slow down your requests.'
-    }), 429
+def ratelimit_error(e):
+    return jsonify({'success': False, 'message': 'Rate limit exceeded'}), 429
 
 @app.errorhandler(413)
-def request_entity_too_large(error):
-    return jsonify({
-        'success': False,
-        'message': 'Request too large. Please reduce image size.'
-    }), 413
+def payload_too_large(e):
+    return jsonify({'success': False, 'message': 'Request too large'}), 413
 
-# Initialize high-performance cache on startup
-def initialize_high_performance_cache():
-    """Initialize cache with performance optimizations"""
+@app.errorhandler(500)
+def internal_error(e):
+    logger.error(f"Internal error: {e}")
+    return jsonify({'success': False, 'message': 'Internal server error'}), 500
+
+# ============================================================================
+# GRACEFUL SHUTDOWN
+def shutdown_handler(sig, frame):
+    logger.info('Shutting down gracefully...')
+    
     try:
-        logger.info("🚀 Initializing high-performance face recognition system...")
-        face_cache.load_cache_from_db()
-        logger.info("✅ High-performance cache initialized successfully")
+        # 1. Stop accepting new requests
+        logger.info('Shutting down thread pools...')
+        main_executor.shutdown(wait=False)  # Don't wait, faster shutdown
+        face_executor.shutdown(wait=False)
+        liveness_executor.shutdown(wait=False)
+        
+        # 2. Close MongoDB connections cleanly
+        logger.info('Closing MongoDB connections...')
+        client.close()
+        
+        logger.info('Shutdown complete!')
     except Exception as e:
-        logger.error(f"❌ Cache initialization failed: {e}")
+        logger.error(f'Error during shutdown: {e}')
+    finally:
+        sys.exit(0)
+signal.signal(signal.SIGINT, shutdown_handler)
+signal.signal(signal.SIGTERM, shutdown_handler)
 
-# Periodic cache maintenance
-def maintain_cache():
-    """Background cache maintenance"""
+
+
+
+def initialize():
+    """Initialize cache and system"""
+    try:
+        logger.info("="*60)
+        logger.info(" ULTRA-HIGH PERFORMANCE FACE ATTENDANCE SYSTEM")
+        logger.info("="*60)
+        logger.info(f" CPU Cores: {CPU_COUNT}")
+        logger.info(f" Main Workers: {OPTIMAL_WORKERS}")
+        logger.info(f" Face Workers: {FACE_WORKERS}")
+        logger.info(f" Liveness Workers: {LIVENESS_WORKERS}")
+        logger.info(f" Target: 500+ concurrent students")
+        logger.info("="*60)
+        
+        # YOLO status
+        if spoof_detector.enabled:
+            logger.info(" YOLO Spoof Detection: ENABLED")
+            logger.info(f"   Model: {spoof_detector.model_path}")
+            logger.info(f"   Threshold: {spoof_detector.confidence_threshold}")
+        else:
+            logger.warning(" YOLO Spoof Detection: DISABLED")
+
+        logger.info("Loading face cache from database...")
+        face_cache.load_from_db()
+        
+        gc.collect()
+        logger.info("="*60)
+        logger.info(" System initialized successfully!")
+        logger.info(f" Loaded {len(face_cache.memory_cache)} face encodings")
+        logger.info(" Ready to handle 500+ concurrent requests!")
+        logger.info("="*60)
+        
+    except Exception as e:
+        logger.error(f" Initialization failed: {e}")
+
+def background_maintenance():
+    """Background cache refresh"""
     while True:
         try:
             time.sleep(1800)  # 30 minutes
-            if not face_cache.is_cache_valid():
-                logger.info("🔄 Performing scheduled cache refresh...")
-                face_cache.load_cache_from_db()
+            
+            if not face_cache.is_loading:
+                logger.info(" Scheduled cache refresh...")
+                face_cache.load_from_db()
+            
+            if psutil.virtual_memory().percent > 80:
+                logger.info(" Running garbage collection...")
+                gc.collect()
+                
         except Exception as e:
-            logger.error(f"Cache maintenance error: {e}")
+            logger.error(f"Maintenance error: {e}")
 
+# ============================================================================
+# MAIN ENTRY POINT
+# ============================================================================
 if __name__ == '__main__':
-    # Initialize cache in background
-    init_thread = threading.Thread(target=initialize_high_performance_cache)
-    init_thread.daemon = True
+    import sys
+    
+    # Get port from command line argument (for multi-instance support)
+    PORT = 5001  # Default port
+    if len(sys.argv) > 1:
+        try:
+            PORT = int(sys.argv[1])
+            print(f"✅ Using port from command line: {PORT}")
+        except ValueError:
+            print(f"⚠️  Invalid port argument, using default: {PORT}")
+    
+    # Set high priority (Windows)
+    try:
+        p = psutil.Process()
+        if sys.platform == 'win32':
+            p.nice(psutil.HIGH_PRIORITY_CLASS)
+            logger.info(f"✅ Process priority set to HIGH")
+    except Exception as e:
+        logger.warning(f"Could not set process priority: {e}")
+    
+    # Initialize system
+    logger.info(f"\n{'='*60}")
+    logger.info(f"  INITIALIZING INSTANCE ON PORT {PORT}")
+    logger.info(f"{'='*60}")
+    
+    init_thread = threading.Thread(target=initialize, daemon=True)
     init_thread.start()
+    init_thread.join()  # Wait for initialization
     
-    # Start cache maintenance
-    maintenance_thread = threading.Thread(target=maintain_cache)
-    maintenance_thread.daemon = True
-    maintenance_thread.start()
+    # Start maintenance
+    maint_thread = threading.Thread(target=background_maintenance, daemon=True)
+    maint_thread.start()
     
-    # Configure Flask for high performance
-    app.config['MAX_CONTENT_LENGTH'] = 16 * 1024 * 1024  # 16MB max
-    
-    logger.info("🎯 High-Performance Face Recognition Server Starting...")
-    logger.info(f"📊 Thread Pool: {executor._max_workers} workers")
-    logger.info(f"💾 Redis Cache: {'Enabled' if USE_REDIS else 'Disabled'}")
-    logger.info("🔒 Security Level: HIGH (Student-specific verification)")
-    logger.info("✨ New Features: Duplicate Check + Pre-validation")
+    # Start Flask server
+    logger.info(f"🚀 Starting Flask server on 0.0.0.0:{PORT}...")
+    logger.info(f"{'='*60}\n")
     
     app.run(
         debug=False,
-        host='0.0.0.0', 
-        port=5001, 
+        host='0.0.0.0',
+        port=PORT,
         threaded=True,
-        use_reloader=False
+        use_reloader=False,
+        processes=1
     )

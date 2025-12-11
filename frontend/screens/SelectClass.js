@@ -190,7 +190,12 @@ const SelectClass = () => {
                                     <View style={styles.sessionBody}>
                                         <View style={styles.teacherInfo}>
                                             <Ionicons name="person" size={20} color="#667eea" />
-                                            <Text style={styles.teacherName}>{session.teacherName}</Text>
+                                            <Text style={styles.teacherName}>
+                                                {session.teacherName
+                                                    ? session.teacherName.charAt(0).toUpperCase() + session.teacherName.slice(1)
+                                                    : ''}
+                                             </Text>
+
                                         </View>
                                         
                                         <View style={styles.sessionMeta}>

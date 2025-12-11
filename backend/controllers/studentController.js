@@ -237,7 +237,7 @@ exports.markFaceAttendance = async (req, res) => {
     // Same update as scanQR
     student.lastScanAt = now;
     await student.save();
-    console.log('chalra2')
+    console.log('chalra3')
     
     res.json({ message: "Attendance marked successfully" });
     

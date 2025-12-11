@@ -9,9 +9,11 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import axios from '../config/api';
 import Toast from 'react-native-toast-message';
 import * as Sharing from 'expo-sharing';
-import * as FileSystem from 'expo-file-system';
+import * as FileSystem from 'expo-file-system/legacy';
+
 import { useNavigation } from '@react-navigation/native';
 import TextTicker from 'react-native-text-ticker';
+import { File, Directory } from 'expo-file-system';
 
 export default function TeacherHistoryScreen() {
   const [loading, setLoading] = useState(false);
@@ -151,7 +153,6 @@ export default function TeacherHistoryScreen() {
           <thead>
             <tr>
               <th>Roll No</th>
-              <th>Name</th>
               ${sessions.map(s => `<th>${s.date}</th>`).join('')}
             </tr>
           </thead>
@@ -159,13 +160,12 @@ export default function TeacherHistoryScreen() {
             ${students.map(student => `
               <tr>
                 <td>${student.rollNo}</td>
-                <td>${student.name}</td>
                 ${sessions.map(s => {
-      const entry = s.students?.find(stu => stu.rollNo === student.rollNo);
-      const status = entry?.status || 'A';
-      const className = status === 'P' ? 'present' : 'absent';
-      return `<td class="${className}">${status}</td>`;
-    }).join('')}
+                    const entry = s.students?.find(stu => stu.rollNo === student.rollNo);
+                    const status = entry?.status || 'A';
+                    const className = status === 'P' ? 'present' : 'absent';
+                    return `<td class="${className}">${status}</td>`;
+                  }).join('')}
               </tr>
             `).join('')}
           </tbody>
@@ -174,9 +174,16 @@ export default function TeacherHistoryScreen() {
     </html>
   `;
     try {
-      const path = FileSystem.documentDirectory + 'attendance.html';
-      await FileSystem.writeAsStringAsync(path, html, { encoding: FileSystem.EncodingType.UTF8 });
-      await Sharing.shareAsync(path, { mimeType: 'text/html', dialogTitle: 'Print or Share' });
+      const path = FileSystem.documentDirectory + "attendance.html";
+
+      // Legacy API — works without errors!
+      await FileSystem.writeAsStringAsync(path, html, { encoding: "utf8" });
+
+      await Sharing.shareAsync(path, {
+        mimeType: "text/html",
+        dialogTitle: "Print or Share",
+      });
+
     } catch (error) {
       console.error('Error sharing HTML:', error);
     }
@@ -213,17 +220,22 @@ export default function TeacherHistoryScreen() {
     const students = getUniqueStudents();
     return (
       <View style={styles.printContainer}>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+        <ScrollView style={{ maxHeight: 500 }} showsVerticalScrollIndicator={true}>
           <View style={styles.tableContainer}>
             <View style={[styles.tableRow, styles.headerRow]}>
               <Text style={[styles.cell, styles.headerCell]}>Roll No</Text>
               <Text style={[styles.cell, styles.headerCell, styles.nameCell]}>Name</Text>
               {history.map((session, i) => (
-                <Text key={i} style={[styles.cell, styles.headerCell, styles.dateCell]}>
+                <Text
+                  key={i}
+                  style={[styles.cell, styles.headerCell, styles.dateCell]}
+                >
                   {session.date}
                 </Text>
               ))}
             </View>
+    
             {students.map((student, i) => (
               <View key={i} style={styles.tableRow}>
                 <Text style={[styles.cell, styles.rollCell]}>{student.rollNo}</Text>
@@ -232,11 +244,17 @@ export default function TeacherHistoryScreen() {
                   const entry = session.students.find(s => s.rollNo === student.rollNo);
                   const status = entry?.status || 'A';
                   return (
-                    <Text key={j} style={[
-                      styles.cell,
-                      styles.statusCell,
-                      { color: status === 'P' ? '#10b981' : '#ef4444', fontWeight: 'bold' }
-                    ]}>
+                    <Text
+                      key={j}
+                      style={[
+                        styles.cell,
+                        styles.statusCell,
+                        {
+                          color: status === 'P' ? '#10b981' : '#ef4444',
+                          fontWeight: 'bold',
+                        },
+                      ]}
+                    >
                       {status}
                     </Text>
                   );
@@ -245,7 +263,9 @@ export default function TeacherHistoryScreen() {
             ))}
           </View>
         </ScrollView>
-      </View>
+      </ScrollView>
+    </View>
+    
     );
   };
 
@@ -265,12 +285,15 @@ export default function TeacherHistoryScreen() {
           <Text style={[styles.cell, styles.headerCell]}>Roll No</Text>
           <Text style={[styles.cell, styles.headerCell]}>Name</Text>
         </View>
-        {defaulters.map((student, i) => (
-          <View key={i} style={styles.tableRow}>
-            <Text style={styles.cell}>{student.rollNo}</Text>
-            <Text style={styles.cell}>{student.name}</Text>
-          </View>
-        ))}
+        <ScrollView style={{ maxHeight: 300 }} showsVerticalScrollIndicator={true}>
+          {defaulters.map((student, i) => (
+            <View key={i} style={styles.tableRow}>
+              <Text style={styles.cell}>{student.rollNo}</Text>
+              <Text style={styles.cell}>{student.name}</Text>
+            </View>
+          ))}
+  </ScrollView>
+
       </View>
     );
   };
@@ -685,7 +708,7 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: 'rgba(255, 255, 255, 0.95)',
     borderRadius: 20,
-    marginBottom: 20,
+    marginBottom: 50,
     elevation: 5,
   },
   tableContainer: {
