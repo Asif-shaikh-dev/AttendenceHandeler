@@ -23,6 +23,9 @@ app.use("/api/sessions", require("./routes/sessions"));
 //     res.status(500).send("Failed to clear student data");
 //   }
 // });
+app.get("/", (req, res) => {
+  res.send("Hello");
+});
 
 // app.use("/api/attendance", require("./routes/attendanceRoutes"));
 
