@@ -15,14 +15,6 @@ const Stack = createNativeStackNavigator();
 export default function AppNavigator() {
   const [initialRoute, setInitialRoute] = useState('Auth');
 
-  //   useEffect(() => {
-  //     AsyncStorage.getItem('token').then(token => {
-  //       if (token) {
-  //         setInitialRoute('QRScanner');
-  //       }
-  //     });
-  //   }, []);
-
   return (
     <Stack.Navigator initialRouteName={initialRoute} screenOptions={{
       animation: 'fade', // Options: 'slide_from_right', 'fade', 'none'

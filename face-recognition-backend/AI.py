@@ -7,17 +7,9 @@ import logging
 logger = logging.getLogger(__name__)
 
 class YOLOSpoofDetector:
-    """
-    YOLO-based face spoof detection
-    Detects if a face is real or fake (photo/video/screen)
-    """
     
     def __init__(self, model_path='models/best5000Train.pt', confidence_threshold=0.8):
         """
-        Initialize YOLO spoof detector
-        
-        Args:
-            model_path: Path to YOLO model weights
             confidence_threshold: Minimum confidence for detection (0.0 to 1.0)
         """
         self.model = None
@@ -59,10 +51,9 @@ class YOLOSpoofDetector:
                 new_w, new_h = int(w * scale), int(h * scale)
                 image_array = cv2.resize(image_array, (new_w, new_h))
         
-            # Convert RGB to BGR for OpenCV/YOLO
+
             img_bgr = cv2.cvtColor(image_array, cv2.COLOR_RGB2BGR)
-            
-            # Run YOLO detection
+     
             results = self.model(img_bgr, stream=True, verbose=False)
             
             best_detection = None
@@ -71,14 +62,13 @@ class YOLOSpoofDetector:
             for r in results:
                 boxes = r.boxes
                 for box in boxes:
-                    # Get confidence
+                   
                     conf = float(box.conf[0])
-                    
-                    # Only consider detections above threshold
+                  
                     if conf < self.confidence_threshold:
                         continue
                     
-                    # Get class
+                   
                     cls = int(box.cls[0])
                     class_name = self.class_names[cls]
                     
@@ -135,13 +125,8 @@ class YOLOSpoofDetector:
     
     def process_image_file(self, image_path):
         """
-        Process an image file directly (for testing)
-        
-        Args:
-            image_path: Path to image file
-            
-        Returns:
-            (is_real, confidence, class_name, details)
+        Process an image file directly 
+
         """
         try:
             img = cv2.imread(image_path)
@@ -158,7 +143,7 @@ class YOLOSpoofDetector:
             return False, 0.0, 'error', {'error': str(e)}
     
     def get_status(self):
-        """Get detector status"""
+
         return {
             'enabled': self.enabled,
             'model_path': self.model_path,
@@ -168,17 +153,15 @@ class YOLOSpoofDetector:
         }
 
 
-# Example usage for testing
+
 if __name__ == '__main__':
     logging.basicConfig(level=logging.INFO)
-    
-    # Initialize detector
+
     detector = YOLOSpoofDetector(
         model_path='models/best5000Train.pt',
         confidence_threshold=0.8
     )
-    
-    # Test with an image
+
     test_image = "7.jpg"
     is_real, confidence, class_name, details = detector.process_image_file(test_image)
     

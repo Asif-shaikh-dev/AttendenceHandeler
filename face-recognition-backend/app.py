@@ -38,19 +38,19 @@ load_dotenv()
 # This is app.py file
 
 
-# Initialize YOLO spoof detector
+
 spoof_detector = YOLOSpoofDetector(
     model_path='models/best10000Train.pt',
     confidence_threshold=0.8
 )
 
 
-# ============================================================================
+
 # HIGH-PERFORMANCE CONFIGURATION FOR 500+ CONCURRENT STUDENTS
-# ============================================================================
+
 CPU_COUNT = multiprocessing.cpu_count()
-OPTIMAL_WORKERS = min(CPU_COUNT * 16, 256)      # Massive parallelism
-FACE_WORKERS = min(CPU_COUNT * 8, 128)          # Face processing workers
+OPTIMAL_WORKERS = min(CPU_COUNT * 16, 256)     
+FACE_WORKERS = min(CPU_COUNT * 8, 128)         
 LIVENESS_WORKERS = min(CPU_COUNT * 4, 64)     
 
 app = Flask(__name__)
@@ -61,9 +61,7 @@ app.config['MAX_CONTENT_LENGTH'] = 16 * 1024 * 1024
 app.config['JSONIFY_PRETTYPRINT_REGULAR'] = False
 app.config['JSON_SORT_KEYS'] = False
 
-# ============================================================================
-# MONGODB CONNECTION WITH AGGRESSIVE POOLING
-# ============================================================================
+
 MONGO_URI = os.environ.get("MONGO_URI")
 client = MongoClient(
     MONGO_URI,
@@ -82,32 +80,27 @@ db = client['test']
 students_collection = db['attendstudents']
 face_encodings_collection = db['faceencodings']
 
-# ============================================================================
-# LOGGING CONFIGURATION
-# ============================================================================
+
 import sys
 
-# Create UTF-8 stream handler for console
 console_handler = logging.StreamHandler(sys.stdout)
 console_handler.setLevel(logging.INFO)
 console_formatter = logging.Formatter('%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 console_handler.setFormatter(console_formatter)
 
 # File handler (already UTF-8 by default)
-file_handler = logging.FileHandler('face_attendance.log', mode='a', encoding='utf-8')
-file_handler.setLevel(logging.INFO)
-file_handler.setFormatter(console_formatter)
+# file_handler = logging.FileHandler('face_attendance.log', mode='a', encoding='utf-8')
+# file_handler.setLevel(logging.INFO)
+# file_handler.setFormatter(console_formatter)
 
 logging.basicConfig(
     level=logging.INFO,
-    handlers=[console_handler, file_handler]
+    handlers=[console_handler]
 )
 
 logger = logging.getLogger(__name__)
 
-# ============================================================================
-# PERFORMANCE MONITORING
-# ============================================================================
+
 class PerformanceMonitor:
     def __init__(self):
         self.request_count = 0
@@ -141,9 +134,6 @@ class PerformanceMonitor:
 
 perf_monitor = PerformanceMonitor()
 
-# ============================================================================
-# ULTRA-HIGH PERFORMANCE FACE CACHE
-# ============================================================================
 class FaceCache:
     def __init__(self):
         self.memory_cache = {}
@@ -157,7 +147,7 @@ class FaceCache:
         self.cache_misses = 0
         
     def load_from_db(self):
-        """Load all face encodings from database"""
+      
         with self.lock:
             if self.is_loading:
                 return
@@ -260,7 +250,7 @@ class FaceCache:
                     'rollNo': meta.get('rollNo'),
                     'distance': float(min_dist),
                     'confidence': float(1 - min_dist),
-                    'similarity': float(1 - min_dist),  # ✅ ADD THIS for frontend
+                    'similarity': float(1 - min_dist),  
                     'metadata': meta
                     }
                 return False, None
@@ -323,16 +313,12 @@ class FaceCache:
 
 face_cache = FaceCache()
 
-# ============================================================================
-# THREAD POOLS FOR PARALLEL PROCESSING
-# ============================================================================
+
 main_executor = ThreadPoolExecutor(max_workers=OPTIMAL_WORKERS, thread_name_prefix="Main")
 face_executor = ThreadPoolExecutor(max_workers=FACE_WORKERS, thread_name_prefix="Face")
 liveness_executor = ThreadPoolExecutor(max_workers=LIVENESS_WORKERS, thread_name_prefix="Liveness")
 
-# ============================================================================
-# RATE LIMITING (MEMORY-BASED, NO REDIS)
-# ============================================================================
+
 class RateLimiter:
     def __init__(self):
         self.requests = defaultdict(list)
@@ -361,9 +347,6 @@ def rate_limit(max_req=50, window=60):
         return wrapper
     return decorator
 
-# ============================================================================
-# IMAGE PROCESSING UTILITIES
-# ============================================================================
 @lru_cache(maxsize=128)
 def get_optimal_size(w, h, max_size=800):
     if w <= max_size and h <= max_size:
@@ -424,17 +407,12 @@ def extract_face_encoding(image_array):
         logger.error(f"Face encoding error: {e}")
         return None, f"Processing error: {str(e)}"
 
-# ============================================================================
-# API ROUTES
-# ============================================================================
+
 
 @app.route('/api/face/verify-attendance', methods=['POST'])
 @rate_limit(max_req=100, window=60)
 def verify_attendance():
-    """
-    MAIN ENDPOINT: Verify student attendance with liveness check
-    Flow: Image → Liveness Check → Face Recognition → Return Result
-    """
+
     start = time.time()
     perf_monitor.start()
     
@@ -459,7 +437,7 @@ def verify_attendance():
         except:
             return jsonify({'success': False, 'message': 'Invalid student ID'}), 400
         
-        # STEP 1: Decode image (parallel with getting student encoding)
+        # 1: Image Decode Kro
         def decode():
             return decode_image(image_data)
         
@@ -481,7 +459,7 @@ def verify_attendance():
             print("this is student enc error")
             return jsonify({'success': False, 'message': 'Face not registered'}), 400
         
-        # STEP 2: Liveness Check (in parallel with face encoding extraction)
+        # 2: Live Person Checkk
         def check_liveness():
             try:
                 return spoof_detector.check_liveness(image_array)
@@ -500,7 +478,7 @@ def verify_attendance():
             unknown_enc, enc_err = face_future.result()
       
         
-        # Check liveness first
+        # What if it is not real???
         if not is_real:
             elapsed = time.time() - start
             perf_monitor.end(elapsed, False)
@@ -530,7 +508,7 @@ def verify_attendance():
                 }
             }), 400
         
-        # STEP 3: Face matching
+        # 3: Face match Part:----
         distance = float(np.linalg.norm(student_enc - unknown_enc))
         threshold = 0.45
         confidence = float(max(0, 1 - distance))
@@ -539,7 +517,7 @@ def verify_attendance():
         elapsed = time.time() - start
         perf_monitor.end(elapsed, success)
         
-        # Prepare spoof_check data for response
+      
         spoof_check_data = {
             'is_real': is_real,
             'confidence': float(live_conf),
@@ -548,9 +526,13 @@ def verify_attendance():
             'model': 'YOLO',
             'threshold': spoof_detector.confidence_threshold
         }
+
+
         logger.info(f"Verify request: studentId={student_id}, imageSize={len(image_data) if image_data else 0}")
         logger.info(f"Liveness result: real={is_real}, conf={live_conf}, class={live_class}")
         logger.info(f"Face match: dist={distance}, threshold={threshold}, success={success}")
+
+
         if success:
             return jsonify({
                 'success': True,
@@ -575,9 +557,9 @@ def verify_attendance():
                 'confidence': confidence,
                 'distance': distance,
                 'threshold': threshold,
-                'spoof_check': spoof_check_data,  # ✅ NOW INCLUDED IN FAILED RESPONSE
+                'spoof_check': spoof_check_data, 
                 'processing_time': round(elapsed, 3)
-            }), 400  # ✅ Changed to 400 instead of 200
+            }), 400  
       
             
     except Exception as e:
@@ -900,7 +882,7 @@ def validate_face():
                 'ready': False
             }), 400
 
-        # STEP 4: Face detection (rest of the validation logic)
+        # 4: Face detection 
         print("Running face_recognition.face_locations()...")
         locations = face_recognition.face_locations(image_array, model="hog")
         print("Face locations found:", locations)
@@ -941,7 +923,7 @@ def validate_face():
                 'ready': False
             }), 400
 
-        # STEP 5: Face quality scoring (keep existing code)
+        # 5: Face quality scoring 
         top, right, bottom, left = locations[0]
         face_area = (right - left) * (bottom - top)
         total_area = w * h
@@ -1002,7 +984,7 @@ def validate_face():
 
         response = {
             'success': True,
-            'message': '✅ Validation successful' if is_ready else '⚠️ Please address issues',
+            'message': ' Validation successful' if is_ready else ' Please address issues',
             'ready': is_ready,
             'quality_score': quality_score,
             'spoof_check': {
@@ -1091,7 +1073,7 @@ def check_registration(student_id):
     try:
         print(f"\n--- check_registration() CALLED for student_id: {student_id} ---")
         
-        # Validate student ID format
+      #student Id validate
         try:
             obj_id = ObjectId(student_id)
             print(f"Valid ObjectId: {obj_id}")
@@ -1103,7 +1085,7 @@ def check_registration(student_id):
                 'has_registration': False
             }), 400
         
-        # STEP 1: Check if student exists in students collection
+        # 1: Check if student exists in students collection
         student = students_collection.find_one(
             {'_id': obj_id},
             {'name': 1, 'rollNo': 1, 'division': 1, 'year': 1, 'faceRegistered': 1, 'faceRegisteredAt': 1}
@@ -1119,7 +1101,7 @@ def check_registration(student_id):
         
         print(f"Student found: {student.get('name')} ({student.get('rollNo')})")
         
-        # STEP 2: Check face_encodings collection for actual face data
+        # 2: Check face_encodings collection for actual face data
         face_record = face_encodings_collection.find_one(
             {'studentId': student_id, 'isActive': True},
             {
@@ -1136,7 +1118,7 @@ def check_registration(student_id):
         has_face = face_record is not None
         print(f"Face record found in DB: {has_face}")
         
-        # STEP 3: Verify face encoding is valid
+        # 3: Verify face encoding is valid
         if has_face:
             try:
                 encoding = np.array(face_record.get('faceEncoding', []))
@@ -1144,17 +1126,17 @@ def check_registration(student_id):
                     print(f"ERROR: Invalid face encoding length: {encoding.shape[0]}")
                     has_face = False
                 else:
-                    print(f"✅ Valid face encoding found (128 dimensions)")
+                    print(f" Valid face encoding found (128 dimensions)")
             except Exception as e:
-                print(f"ERROR: Face encoding validation failed - {e}")
+                print(f"ERROR: Face encoding validation failed - {e}")  
                 has_face = False
         
-        # STEP 4: Check cache status (optional info)
+        # 4: Check cache status (optional info)
         cache_enc, cache_meta = face_cache.get_encoding(student_id)
         in_cache = cache_enc is not None
         print(f"Face in cache: {in_cache}")
         
-        # STEP 5: Prepare response
+        # 5: Prepare response
         response = {
             'success': True,
             'has_registration': has_face,
@@ -1177,14 +1159,14 @@ def check_registration(student_id):
                 'rollNo': face_record.get('rollNo')
             }
             response['message'] = 'Face registration found'
-            print(f"✅ Face registration confirmed for {student.get('name')}")
+            print(f" Face registration confirmed for {student.get('name')}")
         else:
             response['message'] = 'No face registration found'
-            print(f"⚠️ No face registration for {student.get('name')}")
+            print(f" No face registration for {student.get('name')}")
         
-        # STEP 6: Sync student record if mismatch detected
+        # 6: Sync student record if mismatch detected
         if has_face and not student.get('faceRegistered'):
-            print("⚠️ Mismatch detected: Face exists but student.faceRegistered=False. Syncing...")
+            print(" Mismatch detected: Face exists but student.faceRegistered=False. Syncing...")
             students_collection.update_one(
                 {'_id': obj_id},
                 {'$set': {
@@ -1192,15 +1174,15 @@ def check_registration(student_id):
                     'faceRegisteredAt': face_record.get('registeredAt', datetime.utcnow())
                 }}
             )
-            print("✅ Student record synced")
+            print(" Student record synced")
         
         elif not has_face and student.get('faceRegistered'):
-            print("⚠️ Mismatch detected: No face but student.faceRegistered=True. Syncing...")
+            print(" Mismatch detected: No face but student.faceRegistered=True. Syncing...")
             students_collection.update_one(
                 {'_id': obj_id},
                 {'$set': {'faceRegistered': False}, '$unset': {'faceRegisteredAt': ''}}
             )
-            print("✅ Student record synced")
+            print(" Student record synced")
         
         print(f"Response: {response}")
         return jsonify(response)
@@ -1360,9 +1342,7 @@ def health_check():
             'error': str(e)
         }), 500
 
-# ============================================================================
-# ERROR HANDLERS
-# ============================================================================
+
 @app.errorhandler(429)
 def ratelimit_error(e):
     return jsonify({'success': False, 'message': 'Rate limit exceeded'}), 429
@@ -1376,15 +1356,14 @@ def internal_error(e):
     logger.error(f"Internal error: {e}")
     return jsonify({'success': False, 'message': 'Internal server error'}), 500
 
-# ============================================================================
-# GRACEFUL SHUTDOWN
+
 def shutdown_handler(sig, frame):
-    logger.info('Shutting down gracefully...')
+    logger.info('Shutting down Aaram see...')
     
     try:
-        # 1. Stop accepting new requests
+     
         logger.info('Shutting down thread pools...')
-        main_executor.shutdown(wait=False)  # Don't wait, faster shutdown
+        main_executor.shutdown(wait=False)  
         face_executor.shutdown(wait=False)
         liveness_executor.shutdown(wait=False)
         
@@ -1441,7 +1420,7 @@ def background_maintenance():
     """Background cache refresh"""
     while True:
         try:
-            time.sleep(1800)  # 30 minutes
+            time.sleep(1800)  
             
             if not face_cache.is_loading:
                 logger.info(" Scheduled cache refresh...")
@@ -1454,31 +1433,28 @@ def background_maintenance():
         except Exception as e:
             logger.error(f"Maintenance error: {e}")
 
-# ============================================================================
-# MAIN ENTRY POINT
-# ============================================================================
+
 if __name__ == '__main__':
     import sys
     
-    # Get port from command line argument (for multi-instance support)
     PORT = 5001  # Default port
     if len(sys.argv) > 1:
         try:
             PORT = int(sys.argv[1])
-            print(f"✅ Using port from command line: {PORT}")
+            print(f" Using port from command line: {PORT}")
         except ValueError:
-            print(f"⚠️  Invalid port argument, using default: {PORT}")
+            print(f"  Invalid port argument, using default: {PORT}")
     
-    # Set high priority (Windows)
+    
     try:
         p = psutil.Process()
         if sys.platform == 'win32':
             p.nice(psutil.HIGH_PRIORITY_CLASS)
-            logger.info(f"✅ Process priority set to HIGH")
+            logger.info(f"Process priority set to HIGH")
     except Exception as e:
         logger.warning(f"Could not set process priority: {e}")
     
-    # Initialize system
+
     logger.info(f"\n{'='*60}")
     logger.info(f"  INITIALIZING INSTANCE ON PORT {PORT}")
     logger.info(f"{'='*60}")
@@ -1487,11 +1463,11 @@ if __name__ == '__main__':
     init_thread.start()
     init_thread.join()  # Wait for initialization
     
-    # Start maintenance
+
     maint_thread = threading.Thread(target=background_maintenance, daemon=True)
     maint_thread.start()
     
-    # Start Flask server
+
     logger.info(f"🚀 Starting Flask server on 0.0.0.0:{PORT}...")
     logger.info(f"{'='*60}\n")
     

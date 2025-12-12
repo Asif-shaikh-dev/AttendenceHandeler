@@ -61,13 +61,6 @@ export default function AuthScreen() {
     appVersion: Application.nativeApplicationVersion
   });
 
-  const animateWidth = (anim, toValue) => {
-    Animated.timing(anim, {
-      toValue,
-      duration: 300,
-      useNativeDriver: false,
-    }).start();
-  };
 
   const [isRegister, setIsRegister] = useState(false);
   const [form, setForm] = useState({
