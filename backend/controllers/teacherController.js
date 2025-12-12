@@ -22,26 +22,77 @@ exports.loginTeacher = async (req, res) => {
   }
 };
 
+// exports.generateQR = async (req, res) => {
+//   const { teacherId, subject, division,year,teacherLocation } = req.body;
+//   // console.log(teacherLocation)
+//   const date = new Date().toISOString().slice(0, 10); // YYYY-MM-DD
+
+//   try {
+//     let session = await AttendSession.findOne({ teacherId, division, subject, date ,year });
+
+//     if (!session) {
+//       const qrHash = `${teacherId}_${subject}_${division}_${date}_${year}`;
+//       session = new AttendSession({ teacherId, division, subject, date, qrHash,year,teacherLocation });
+//       console.log("Creating new session:", session);
+//       await session.save();
+//     }
+
+//     res.json({ qrData: session });
+//   } catch (err) {
+//     res.status(500).json({ message: "QR generation failed" });
+//   }
+// };
+
 exports.generateQR = async (req, res) => {
-  const { teacherId, subject, division,year,teacherLocation } = req.body;
-  // console.log(teacherLocation)
-  const date = new Date().toISOString().slice(0, 10); // YYYY-MM-DD
+  const { teacherId, subject, division, year, teacherLocation } = req.body;
+  const date = new Date().toISOString().slice(0, 10);
 
   try {
-    let session = await AttendSession.findOne({ teacherId, division, subject, date ,year });
+    let session = await AttendSession.findOne({
+      teacherId,
+      division,
+      subject,
+      date,
+      year
+    });
 
     if (!session) {
       const qrHash = `${teacherId}_${subject}_${division}_${date}_${year}`;
-      session = new AttendSession({ teacherId, division, subject, date, qrHash,year,teacherLocation });
-      console.log("Creating new session:", session);
-      await session.save();
+      session = new AttendSession({
+        teacherId,
+        division,
+        subject,
+        date,
+        qrHash,
+        year,
+        teacherLocation
+      });
+
+      try {
+        await session.save();
+      } catch (err) {
+        // Duplicate error caught (race condition)
+        if (err.code === 11000) {
+          session = await AttendSession.findOne({
+            teacherId,
+            division,
+            subject,
+            date,
+            year
+          });
+        } else {
+          throw err;
+        }
+      }
     }
 
     res.json({ qrData: session });
   } catch (err) {
+    console.error(err);
     res.status(500).json({ message: "QR generation failed" });
   }
 };
+
 // exports.getAttendanceHistory = async (req, res) => {
 //   const { teacherId, subject, division } = req.query;
 

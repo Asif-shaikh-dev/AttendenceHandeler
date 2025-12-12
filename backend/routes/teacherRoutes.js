@@ -491,47 +491,7 @@ router.get('/session/:sessionId', async (req, res) => {
   }
 });
 
-// ✅ BACKEND: GET /monitor/:sessionId
-// router.get('/monitor/:sessionId', async (req, res) => {
-//   try {
-//     const { sessionId } = req.params;
 
-//     // Get all logs for this session
-//     const logs = await AttendLog.find({ sessionId }).populate('studentId', 'name rollNo division');
-
-//     // Extract present student IDs
-//     const presentIds = logs
-//       .map(log => log.studentId && log.studentId._id?.toString())
-//       .filter(id => !!id);
-//     const presentIdSet = new Set(presentIds);
-
-//     // Get the session to identify the division
-//     const session = await AttendSession.findById(sessionId);
-//     if (!session) return res.status(404).json({ message: 'Session not found' });
-
-//     // Get all students from same division
-//     const allStudents = await AttendStudent.find({ division: session.division });
-
-//     // Build response summary
-//     const students = allStudents.map(s => ({
-//       _id: s._id,
-//       name: s.name,
-//       rollNo: s.rollNo,
-//       present: presentIdSet.has(s._id.toString()),
-//     }));
-
-//     const presentCount = students.filter(s => s.present).length;
-//     console.log(students)
-//     res.json({
-//       total: students.length,
-//       present: presentCount,
-//       students,
-//     });
-//   } catch (err) {
-//     console.error('Attendance summary error:', err);
-//     res.status(500).json({ message: 'Server error' });
-//   }
-// });
 
 
 // POST /teachers/register-template-student
