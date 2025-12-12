@@ -39,11 +39,9 @@ export default function QRScannerScreen() {
   const cameraRef = useRef(null);
   const navigation = useNavigation();
   
-  // Get route params with validation
   const { division, department, sessionId, teacherName, subject } = route.params || {};
 
   useEffect(() => {
-    // Validate required route params
     if (!sessionId || !division || !department) {
       Toast.show({
         type: 'error',
@@ -313,7 +311,6 @@ export default function QRScannerScreen() {
           return;
         }
 
-        // Mark attendance with server validation
         await axios.post('/students/face-attendance', {
           studentId: studentId,
           deviceId: deviceId,

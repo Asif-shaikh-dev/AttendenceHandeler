@@ -132,20 +132,16 @@ const preValidateFace = async (base64Image) => {
   try {
     setProcessingStep("Validating image quality...");
 
-    // ✅ FIX 1: Correct endpoint path
     const response = await axiosPy.post("/face/validate", {
-      imageData: base64Image, // Send clean base64 without prefix
+      imageData: base64Image, 
     });
 
-    // ✅ FIX 2: Handle correct response structure
     if (response.data.success) {
       setValidationResult(response.data);
       console.log("Validation response:", response.data);
 
-      // Backend returns quality_score (not quality.score)
       setQualityScore(response.data.quality_score || 0);
 
-      // Backend returns ready (not ready_for_registration)
       return response.data.ready;
     } else {
       Alert.alert(
@@ -222,7 +218,6 @@ const preValidateFace = async (base64Image) => {
     }
   };
 
-  // FIXED: Restart camera function
   const restartCamera = () => {
     setCapturedImage(null);
     setValidationResult(null);
@@ -403,64 +398,6 @@ const preValidateFace = async (base64Image) => {
     }
   };
 
-  // Add this function to test your image processing
-  // const debugImageProcessing = async (base64Data) => {
-  //   try {
-  //     console.log('=== DEBUG IMAGE PROCESSING ===');
-  //     console.log('Base64 data type:', typeof base64Data);
-  //     console.log('Base64 data length:', base64Data ? base64Data.length : 0);
-  //     console.log('Base64 starts with:', base64Data ? base64Data.substring(0, 50) : 'null');
-  //     console.log('Contains comma:', base64Data ? base64Data.includes(',') : 'null');
-
-  //     // Clean the base64 string
-  //     let cleanBase64 = base64Data;
-  //     if (cleanBase64 && cleanBase64.includes(',')) {
-  //       cleanBase64 = cleanBase64.split(',')[1];
-  //       console.log('Cleaned base64 length:', cleanBase64.length);
-  //     }
-
-  //     // Prepare the request data
-  //     const requestData = {
-  //       imageData: `data:image/jpeg;base64,${cleanBase64}` // Add proper prefix
-  //     };
-
-  //     console.log('Request data keys:', Object.keys(requestData));
-  //     console.log('ImageData starts with:', requestData.imageData.substring(0, 50));
-
-  //     // Log the axios config
-  //     console.log('Axios base URL:', axiosPy.defaults.baseURL);
-  //     console.log('Making request to:', '/face/debug-image');
-
-  //     const response = await axiosPy.post('/face/debug-image', requestData, {
-  //       timeout: 30000, // 30 second timeout
-  //       headers: {
-  //         'Content-Type': 'application/json'
-  //       }
-  //     });
-
-  //     console.log('Debug response status:', response.status);
-  //     console.log('Debug results:', JSON.stringify(response.data, null, 2));
-  //     return response.data;
-
-  //   } catch (error) {
-  //     console.log('=== DEBUG ERROR ===');
-  //     console.log('Error type:', error.constructor.name);
-  //     console.log('Error message:', error.message);
-
-  //     if (error.response) {
-  //       console.log('Response status:', error.response.status);
-  //       console.log('Response headers:', error.response.headers);
-  //       console.log('Response data:', JSON.stringify(error.response.data, null, 2));
-  //     } else if (error.request) {
-  //       console.log('Request error - no response received');
-  //       console.log('Request config:', error.config);
-  //     } else {
-  //       console.log('Setup error:', error.message);
-  //     }
-
-  //     return null;
-  //   }
-  // };
 
   const toggleCameraFacing = () => {
     const newFacing = facing === "front" ? "back" : "front";
@@ -560,7 +497,6 @@ const preValidateFace = async (base64Image) => {
             )}
           </View>
 
-          {/* Main Content - Fixed Layout */}
           {capturedImage ? (
             <Animated.View
               style={[styles.previewContainer, { opacity: fadeAnimation }]}
@@ -570,20 +506,15 @@ const preValidateFace = async (base64Image) => {
                 style={styles.previewImage}
               />
 
-              {/* Show processing indicator when validating/checking */}
               {isProcessing && processingStep && (
                 <View style={styles.processingIndicator}>
                   <ActivityIndicator size="small" color="white" />
                   <Text style={styles.processingText}>{processingStep}</Text>
                 </View>
               )}
-              {/* 
-// CORRECTED quality indicator section in EnhancedSecureFaceRegistrationScreen.jsx
-// Replace the validation results section (around lines 476-502) */}
-
+              
               {!isProcessing && (
                 <>
-                  {/* ✅ Quality Score - Backend returns quality_score directly */}
                   {qualityScore !== null && qualityScore !== undefined && (
                     <View
                       style={[
@@ -607,7 +538,6 @@ const preValidateFace = async (base64Image) => {
                     </View>
                   )}
 
-                  {/* ✅ Validation Results - Backend returns ready, not ready_for_registration */}
                   {validationResult && !validationResult.ready && (
                     <View style={styles.warningContainer}>
                       <Ionicons name="warning" size={20} color="#FF9800" />
@@ -618,7 +548,6 @@ const preValidateFace = async (base64Image) => {
                     </View>
                   )}
 
-                  {/* ✅ Duplicate Check Success - Backend uses is_duplicate */}
                   {duplicateCheckResult &&
                     !duplicateCheckResult.is_duplicate && (
                       <View style={styles.successIndicator}>
@@ -635,10 +564,8 @@ const preValidateFace = async (base64Image) => {
                 </>
               )}
 
-              {/* Always show buttons when NOT processing */}
               {!isProcessing && (
                 <View style={styles.previewButtons}>
-                  {/* Always show Retake button */}
                   <TouchableOpacity
                     style={[styles.actionButton, styles.retakeButton]}
                     onPress={restartCamera}
@@ -647,7 +574,6 @@ const preValidateFace = async (base64Image) => {
                     <Text style={styles.buttonText}>Retake</Text>
                   </TouchableOpacity>
 
-                  {/* Only show Register button when validation is complete and successful */}
                   {validationResult &&
                     duplicateCheckResult && (
                       <TouchableOpacity
@@ -669,7 +595,6 @@ const preValidateFace = async (base64Image) => {
             </Animated.View>
           ) : (
             <View style={styles.cameraSection}>
-              {/* Camera Container - Fixed Size */}
               <View style={styles.cameraContainer}>
                 {cameraReady ? (
                   <CameraView
@@ -697,7 +622,6 @@ const preValidateFace = async (base64Image) => {
                   </View>
                 )}
 
-                {/* Face Guide Overlay */}
                 <View style={styles.overlay}>
                   <Animated.View
                     style={[
@@ -731,7 +655,6 @@ const preValidateFace = async (base64Image) => {
                 </View>
               </View>
 
-              {/* Camera Controls */}
               <View style={styles.cameraControls}>
                 <TouchableOpacity
                   style={[styles.switchButton, { opacity: 0 }]}
@@ -773,7 +696,6 @@ const preValidateFace = async (base64Image) => {
             </View>
           )}
 
-          {/* Student Info - Fixed Position */}
           {student && (
             <View style={styles.studentInfoCard}>
               <View style={styles.studentAvatar}>

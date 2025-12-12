@@ -133,7 +133,6 @@ const SelectClass = () => {
                     </View>
                 )}
 
-                {/* Sessions List */}
                 <ScrollView 
                     style={styles.sessionsContainer}
                     showsVerticalScrollIndicator={false}
