@@ -10,6 +10,7 @@ import axios from '../config/api';
 import Toast from 'react-native-toast-message';
 import * as Sharing from 'expo-sharing';
 import * as FileSystem from 'expo-file-system/legacy';
+import { BackHandler } from 'react-native';
 
 import { useNavigation } from '@react-navigation/native';
 import TextTicker from 'react-native-text-ticker';
@@ -24,6 +25,25 @@ export default function TeacherHistoryScreen() {
   const [visibleStudentCounts, setVisibleStudentCounts] = useState({});
   const [teacherName, setTeacherName] = useState('');
   const navigation = useNavigation();
+
+
+
+  useEffect(() => {
+    const backAction = () => {
+      navigation.navigate('TeacherQR'); // Go to specific page
+      return true; // Prevent default back behavior
+    };
+  
+    const backHandler = BackHandler.addEventListener(
+      'hardwareBackPress',
+      backAction
+    );
+  
+    return () => backHandler.remove(); // Cleanup
+  }, []);
+  
+
+
 
   const handleSessionScroll = (e, idx, totalStudents) => {
     const { layoutMeasurement, contentOffset, contentSize } = e.nativeEvent;
@@ -315,19 +335,10 @@ export default function TeacherHistoryScreen() {
         {/* Header */}
         <View style={styles.header}>
           <TouchableOpacity style={styles.backButton} onPress={goBack}>
-            <Text style={styles.backButtonText}>← Back</Text>
+            <Text style={styles.backButtonText}>Back</Text>
           </TouchableOpacity>
           
-          <TextTicker
-            style={styles.tickerText}
-            duration={6000}
-            loop
-            bounce
-            repeatSpacer={50}
-            marqueeDelay={1000}
-          >
-            📊 {teacherName}'s Attendance History - Division {division}
-          </TextTicker>
+     
         </View>
 
         {/* Division Switcher */}

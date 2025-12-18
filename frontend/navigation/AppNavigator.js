@@ -19,6 +19,7 @@ export default function AppNavigator() {
     <Stack.Navigator initialRouteName={initialRoute} screenOptions={{
       animation: 'fade', // Options: 'slide_from_right', 'fade', 'none'
       headerShown: false,
+      
     }}>
       <Stack.Screen name="Auth" component={AuthScreen} options={{ headerShown: false }} />
       <Stack.Screen name="QRScanner" component={QRScannerScreen} options={{ headerShown: false }} />

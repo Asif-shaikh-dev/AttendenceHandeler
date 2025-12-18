@@ -10,6 +10,7 @@ app.use(express.json());
 const studentModel = require("./models/AttendStudent");
 
 
+
 app.use("/api/students", require("./routes/studentRoutes"));
 app.use("/api/teachers", require("./routes/teacherRoutes"));
 app.use("/api/sessions", require("./routes/sessions"));
@@ -27,8 +28,12 @@ app.get("/", (req, res) => {
   res.send("Hello");
 });
 
+
 // app.use("/api/attendance", require("./routes/attendanceRoutes"));
 
 mongoose.connect(process.env.MONGO_URI)
-  .then(() => app.listen(5000, () => console.log("Server running on port 5000")))
+  .then(async() => {
+    app.listen(5000, () => console.log("Server running on port 5000"))
+
+    })
   .catch((err) => console.log(err));

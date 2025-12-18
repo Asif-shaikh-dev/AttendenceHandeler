@@ -13,6 +13,8 @@ import { useNavigation } from '@react-navigation/native';
 import { Platform, StatusBar } from 'react-native';
 import TextTicker from 'react-native-text-ticker';
 import * as Location from 'expo-location';
+import { BackHandler } from 'react-native';
+
 
 export default function TeacherQR() {
   const [division, setDivision] = useState('A');
@@ -39,6 +41,32 @@ export default function TeacherQR() {
   // Use refs to track intervals and prevent multiple timers
   const timerIntervalRef = useRef(null);
   const statusCheckIntervalRef = useRef(null);
+
+
+  
+  
+  
+    useEffect(() => {
+      const backAction = async() => {
+        await AsyncStorage.removeItem('teacherToken');
+        await AsyncStorage.removeItem('teacherInfo');
+        await AsyncStorage.removeItem('teacherLocation');
+        await AsyncStorage.removeItem('locationPermission');
+        navigation.navigate('TeacherLogin'); // Go to specific page
+        return true; // Prevent default back behavior
+      };
+    
+      const backHandler = BackHandler.addEventListener(
+        'hardwareBackPress',
+        backAction
+      );
+    
+      return () => backHandler.remove(); // Cleanup
+    }, []);
+    
+  
+
+
 
   useEffect(() => {
     initializeLocation();
@@ -461,7 +489,7 @@ export default function TeacherQR() {
             repeatSpacer={50}
             marqueeDelay={1000}
           >
-            {techername || 'QR'} - {qrData?.subject || '' || 'Subject'} - {qrData?.year}
+            {techername.toUpperCase() || 'QR'} - {qrData?.subject.toUpperCase() || '' || 'Subject'} - {qrData?.year}
           </TextTicker>
 
           <TouchableOpacity style={styles.logOutBtn} onPress={handleLogout}>

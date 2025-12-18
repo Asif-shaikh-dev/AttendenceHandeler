@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
-import AnimatedBubbles from '../components/AnimatedBubbles'; // ⬅️ adjust path
+import AnimatedBubbles from '../components/AnimatedBubbles';
 import {
   View, Text, TextInput, TouchableOpacity,
   StyleSheet, SafeAreaView, KeyboardAvoidingView, Platform, ActivityIndicator,
@@ -14,26 +14,27 @@ import { useNavigation } from '@react-navigation/native';
 import { Animated } from 'react-native';
 import * as Application from 'expo-application';
 import * as Device from 'expo-device';
+import { THEME, getIconColor, getCardBackground, getBorderColor } from './theme2';
+import { Ionicons } from '@expo/vector-icons';
 
 export default function AuthScreen() {
   const navigation = useNavigation();
   const [blocked, setBlocked] = useState(false);
   const [blockTime, setBlockTime] = useState(null);
   const [loading, setLoading] = useState(false);
-  const widthAnim = useRef(new Animated.Value(270)).current; // initial width
+  const widthAnim = useRef(new Animated.Value(270)).current;
   const [isFocused, setIsFocused] = useState(false);
   const nameWidth = useRef(new Animated.Value(260)).current;
   const rollWidth = useRef(new Animated.Value(260)).current;
   const emailWidth = useRef(new Animated.Value(260)).current;
   const passwordWidth = useRef(new Animated.Value(260)).current;
-
+  const [showPassword, setShowPassword] = useState(false);
+  
   const getDeviceId = async () => {
     try {
-      // Try to get existing device ID
       let deviceId = await AsyncStorage.getItem('deviceId');
       
       if (!deviceId) {
-        // Generate new device ID
         const androidId = await Application.getAndroidId();
         const installationId = Application.getInstallationIdAsync ? 
           await Application.getInstallationIdAsync() : null;
@@ -47,7 +48,6 @@ export default function AuthScreen() {
       return deviceId;
     } catch (error) {
       console.error('Error getting device ID:', error);
-      // Fallback device ID
       return `fallback-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
     }
   };
@@ -61,13 +61,11 @@ export default function AuthScreen() {
     appVersion: Application.nativeApplicationVersion
   });
 
-
   const [isRegister, setIsRegister] = useState(false);
   const [form, setForm] = useState({
     name: '', email: '', password: '',
     department: '', division: '', class: '', rollNo: ''
   });
-
 
   const handleChange = (field, value) => {
     setForm({ ...form, [field]: value });
@@ -76,6 +74,7 @@ export default function AuthScreen() {
   const showToast = (type, msg) => {
     Toast.show({ type, text1: msg, position: 'top' });
   };
+
   useEffect(() => {
     const checkBlock = async () => {
       const blockedUntil = await AsyncStorage.getItem('blockedUntil');
@@ -85,7 +84,6 @@ export default function AuthScreen() {
         setBlocked(true);
         setBlockTime(mins);
 
-        // Auto unblock when time passes
         setTimeout(() => {
           setBlocked(false);
           setBlockTime(null);
@@ -98,8 +96,6 @@ export default function AuthScreen() {
     checkBlock();
   }, []);
 
-
-
   const handleSubmit = async () => {
     if (!form.email || !form.password || (isRegister && (!form.name || !form.year || !form.department || !form.division || !form.rollNo))) {
       return showToast('error', 'Please fill all fields');
@@ -107,12 +103,12 @@ export default function AuthScreen() {
     setLoading(true);
     try {
       const deviceId = await getDeviceId();
-    const deviceInfo = getDeviceInfo();
+      const deviceInfo = getDeviceInfo();
       if (isRegister) {
         await axios.post('/students/register',{
-          ...form,       // all form fields
-          deviceId,      // add device ID
-          deviceInfo,    // add device info
+          ...form,
+          deviceId,
+          deviceInfo,
         });
         showToast('success', 'Registered! Now login');
         setIsRegister(false);
@@ -122,8 +118,8 @@ export default function AuthScreen() {
         const res = await axios.post('/students/login', {
           email: form.email,
           password: form.password,
-          deviceId,      // add device ID
-          deviceInfo,    // add device info
+          deviceId,
+          deviceInfo,
         });
 
         const blockedUntil = await AsyncStorage.getItem('blockedUntil');
@@ -141,7 +137,6 @@ export default function AuthScreen() {
       }
     } catch (err) {
       const msg = err?.response?.data?.message || 'Error occurred';
-      //   console.error('Auth error:', err);
       showToast('error', msg);
     } finally {
       setLoading(false);
@@ -150,10 +145,10 @@ export default function AuthScreen() {
 
   return (<>
     <LinearGradient
-      colors={['#50a3a2', '#53e3a6']}
+      colors={THEME.gradientColors}
       style={{ flex: 1 }}
-      start={{ x: 0, y: 0 }}
-      end={{ x: 1, y: 1 }}
+      start={{ x: 1, y:1 }}
+      end={{ x: 0, y: 0 }}
     >
       <AnimatedBubbles />
       <SafeAreaView style={{flex:1}}>
@@ -178,7 +173,7 @@ export default function AuthScreen() {
               onPress={() => !blocked && navigation.navigate('TeacherLogin')}
               disabled={blocked || loading}
             >
-              <Text style={[{ color: 'white' }, blocked && { opacity: 0.5, color: 'red' }]}>Teacher?</Text>
+              <Text style={[{ color: THEME.textColor }, blocked && { opacity: 0.5, color: 'red' }]}>Teacher?</Text>
             </TouchableOpacity>
 
             <Text style={styles.heading}>{isRegister ? 'Register' : 'Login'}</Text>
@@ -188,53 +183,55 @@ export default function AuthScreen() {
                   editable={!blocked}
                   style={styles.input}
                   placeholder="Name"
+                  placeholderTextColor={THEME.textTertiary}
                   onChangeText={(text) => handleChange('name', text)}
-                  // onFocus={() => animateWidth(nameWidth, 280)}
-                  // onBlur={() => animateWidth(nameWidth, 260)}
                 />
               </Animated.View>
-
-
-
             )}
             <Animated.View style={{ width: emailWidth }}>
               <TextInput
                 style={styles.input}
                 editable={!blocked}
                 placeholder="Email"
+                placeholderTextColor={THEME.textTertiary}
                 keyboardType="email-address"
                 autoCapitalize="none"
                 onChangeText={(text) => handleChange('email', text)}
-                // onFocus={() => animateWidth(emailWidth, 280)}
-                // onBlur={() => animateWidth(emailWidth, 260)}
               />
             </Animated.View>
 
             <Animated.View style={{ width: passwordWidth }}>
-              <TextInput
-                style={styles.input}
-                editable={!blocked}
-                placeholder="Password"
-                secureTextEntry
-                onChangeText={(text) => handleChange('password', text)}
-                // onFocus={() => animateWidth(passwordWidth, 280)}
-                // onBlur={() => animateWidth(passwordWidth, 260)}
-              />
+              <View style={styles.passwordContainer}>
+                <TextInput
+                  style={styles.passwordInput}
+                  editable={!blocked}
+                  placeholder="Password"
+                  placeholderTextColor={THEME.textTertiary}
+                  secureTextEntry={!showPassword}
+                  textContentType="password"
+                  autoComplete="password"
+                  onChangeText={(text) => handleChange('password', text)}
+                />
+                <TouchableOpacity onPress={() => setShowPassword(!showPassword)}>
+                  <Ionicons
+                    name={showPassword ? 'eye-off' : 'eye'}
+                    size={22}
+                    color={THEME.textSecondary}
+                  />
+                </TouchableOpacity>
+              </View>
             </Animated.View>
 
             {isRegister && (
               <>
-
-
                 <Animated.View style={{ width: rollWidth }}>
                   <TextInput
                     editable={!blocked}
                     style={styles.input}
                     placeholder="Roll No"
+                    placeholderTextColor={THEME.textTertiary}
                     onChangeText={(text) => handleChange('rollNo', text)}
                     keyboardType="numeric"
-                    // onFocus={() => animateWidth(rollWidth, 280)}
-                    // onBlur={() => animateWidth(rollWidth, 260)}
                   />
                 </Animated.View>
 
@@ -243,6 +240,7 @@ export default function AuthScreen() {
                     selectedValue={form.year}
                     onValueChange={(value) => handleChange('year', value)}
                     enabled={!blocked}
+                    style={{ color: THEME.textColor }}
                   >
                     <Picker.Item label="Select Year" value="" />
                     <Picker.Item label="FY" value="FY" />
@@ -256,12 +254,12 @@ export default function AuthScreen() {
                     selectedValue={form.department}
                     onValueChange={(value) => handleChange('department', value)}
                     enabled={!blocked}
+                    style={{ color: THEME.textColor }}
                   >
                     <Picker.Item label="Select Department" value="" />
                     <Picker.Item label="BSC_CS" value="BSC_CS" />
                     <Picker.Item label="BCOM" value="BCOM" />
                     <Picker.Item label="BA" value="BA" />
-                    {/* Add more departments as needed */}
                   </Picker>
                 </View>
 
@@ -270,25 +268,22 @@ export default function AuthScreen() {
                     selectedValue={form.division}
                     onValueChange={(value) => handleChange('division', value)}
                     enabled={!blocked}
+                    style={{ color: THEME.textColor }}
                   >
                     <Picker.Item label="Select Division" value="" />
                     <Picker.Item label="A" value="A" />
                     <Picker.Item label="B" value="B" />
                   </Picker>
                 </View>
-
-
               </>
             )}
-
-
 
             <TouchableOpacity style={[styles.btn, blocked && { opacity: 0.5 }]} onPress={handleSubmit} disabled={blocked || loading}>
               {loading ? <ActivityIndicator color="green" /> : <Text style={styles.btnText}>{isRegister ? 'Register' : 'Login'}</Text>}
             </TouchableOpacity>
 
             <TouchableOpacity onPress={() => setIsRegister(!isRegister)} disabled={blocked || loading}>
-              <Text style={{ color: '#f2f2f2', marginTop: 10 }}>
+              <Text style={{ color: THEME.textSecondary, marginTop: 10 }}>
                 {isRegister ? 'Already have an account? Login' : 'New here? Register'}
               </Text>
             </TouchableOpacity>
@@ -297,9 +292,9 @@ export default function AuthScreen() {
       </SafeAreaView>
     </LinearGradient>
   </>
-
   );
 }
+
 const styles = StyleSheet.create({
   container: {
     flexGrow: 1,
@@ -307,21 +302,35 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 60,
     paddingHorizontal: 20,
-    
+    backgroundColor: 'transparent',
   },
   heading: {
     fontSize: 36,
     fontWeight: '300',
-    color: '#fff',
+    color: THEME.textColor,
     marginBottom: 20,
   },
   input: {
-    backgroundColor: 'rgba(255,255,255,0.2)',
+    backgroundColor: getCardBackground(0.2),
     borderRadius: 8,
     padding: 12,
     marginBottom: 12,
     textAlign: 'start',
-    color: '#fff',
+    color: THEME.textColor,
+    fontSize: 16,
+  },
+  passwordContainer: {
+    backgroundColor: getCardBackground(0.2),
+    borderRadius: 8,
+    marginBottom: 12,
+    flexDirection: 'row',
+    paddingHorizontal: 12,
+    alignItems: 'center',
+  },
+  passwordInput: {
+    flex: 1,
+    height: 45,
+    color: THEME.textColor,
     fontSize: 16,
   },
   btn: {
@@ -359,7 +368,7 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
   },
   dropdownContainer: {
-    backgroundColor: 'rgba(255,255,255,0.2)',
+    backgroundColor: getCardBackground(0.2),
     borderRadius: 8,
     overflow: 'hidden',
     marginBottom: 12,

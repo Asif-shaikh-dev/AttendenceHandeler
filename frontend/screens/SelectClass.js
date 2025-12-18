@@ -1,497 +1,600 @@
 import React, { useEffect, useState, useCallback, useRef } from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, ScrollView, SafeAreaView, Animated } from 'react-native';
+import { View, Text, StyleSheet, TouchableOpacity, ActivityIndicator, ScrollView, Animated, Pressable } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import AnimatedBubbles from '../components/AnimatedBubbles';
 import { Ionicons } from '@expo/vector-icons';
 import axios from '../config/api';
 import { useNavigation } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { THEME, getIconColor, getCardBackground, getBorderColor } from './theme2';
 
 const SelectClass = () => {
-    const [sessions, setSessions] = useState([]);
-    const [loading, setLoading] = useState(true);
-    const navigation = useNavigation();
-    const [student, setStudent] = useState(null);
-    const fadeAnim = useRef(new Animated.Value(0)).current;
-    const slideAnim = useRef(new Animated.Value(0.95)).current;
+  const [sessions, setSessions] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const navigation = useNavigation();
+  const [student, setStudent] = useState(null);
+  const fadeAnim = useRef(new Animated.Value(0)).current;
+  const slideAnim = useRef(new Animated.Value(0.95)).current;
+  const [toggleInfo, setToggleInfo] = useState(false);
+  const expandAnim = useRef(new Animated.Value(0)).current;
+  const rotateAnim = useRef(new Animated.Value(0)).current;
 
-    useEffect(() => {
-        const loadStudent = async () => {
-            const id = await AsyncStorage.getItem('studentId');
-            if (!id) return;
-            const res = await axios.get(`/students/${id}`);
-            setStudent(res.data);
-        };
-        loadStudent();
-    }, []);
-
-    const fetchSessions = useCallback(async () => {
-        if (!student) return;
-
-        try {
-            setLoading(true);
-            const res = await axios.get(`/sessions/active`, {
-                params: {
-                    year: student.year,
-                    division: student.division,
-                    department: student.department,
-                },
-            });
-
-            setSessions(res.data || []);
-            
-            // Animate sessions appearance
-                Animated.parallel([
-                    Animated.timing(fadeAnim, {
-                        toValue: 1,
-                        duration: 800,
-                        useNativeDriver: true,
-                    }),
-                    Animated.timing(slideAnim, {
-                        toValue: 0,
-                        duration: 600,
-                        useNativeDriver: true,
-                    })
-                ]).start();
-        } catch (err) {
-            console.error('Error fetching sessions:', err);
-
-
-            setSessions([]);
-        } finally {
-            setLoading(false);
-        }
-    }, [student, fadeAnim, slideAnim]);
-
-    useEffect(() => {
-        fetchSessions();
-    }, [fetchSessions]);
-
-    const handleSelect = (session) => {
-        navigation.navigate('QRScanner', {
-            division: student.division,
-            department: student.department,
-            teacherName: session.teacherName,
-            subject: session.subject,
-            sessionId: session.sessionId,
-        });
+  useEffect(() => {
+    const loadStudent = async () => {
+      const id = await AsyncStorage.getItem('studentId');
+      if (!id) return;
+      const res = await axios.get(`/students/${id}`);
+      setStudent(res.data);
+      // console.log('Loaded student data:', res.data)
     };
+    loadStudent();
+  }, []);
 
-    const handleBack = () => {
-        navigation.replace('Auth');
-    };
+  const fetchSessions = useCallback(async () => {
+    if (!student) return;
+    try {
+      setLoading(true);
+      const res = await axios.get(`/sessions/active`, {
+        params: {
+          year: student.year,
+          division: student.division,
+          department: student.department,
+        },
+      });
+      setSessions(res.data || []);
+      
+      Animated.parallel([
+        Animated.timing(fadeAnim, {
+          toValue: 1,
+          duration: 800,
+          useNativeDriver: true,
+        }),
+        Animated.timing(slideAnim, {
+          toValue: 0,
+          duration: 600,
+          useNativeDriver: true,
+        })
+      ]).start();
+    } catch (err) {
+      console.error('Error fetching sessions:', err);
+      setSessions([]);
+    } finally {
+      setLoading(false);
+    }
+  }, [student, fadeAnim, slideAnim]);
 
-    return (
-        <LinearGradient
-            colors={['#50a3a2', '#53e3a6']}
-            style={styles.container}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-        >
-            <AnimatedBubbles />
-            <SafeAreaView style={styles.safeArea}>
-                {/* Header Section */}
-                <View style={styles.header}>
-                    <TouchableOpacity onPress={handleBack} style={styles.backButton}>
-                        <Ionicons name="arrow-back" size={24} color="white" />
-                    </TouchableOpacity>
-                    
-                    <View style={styles.headerContent}>
-                        <Ionicons name="school" size={32} color="white" />
-                        <Text style={styles.headerTitle}>CLASS BOARD</Text>
-                        <Text style={styles.headerSubtitle}>Active Sessions</Text>
-                    </View>
-                    
-                    <TouchableOpacity onPress={fetchSessions} style={styles.refreshButton} disabled={loading}>
-                        <Ionicons 
-                            name={loading ? "refresh" : "refresh-outline"} 
-                            size={24} 
-                            color="white" 
-                            style={loading ? styles.spinning : null}
-                        />
-                    </TouchableOpacity>
+  useEffect(() => {
+    fetchSessions();
+  }, [fetchSessions]);
+
+  const toggleStudentInfo = () => {
+    const toValue = toggleInfo ? 0 : 1;
+    
+    Animated.parallel([
+      Animated.spring(expandAnim, {
+        toValue,
+        useNativeDriver: false,
+        friction: 8,
+        tension: 40,
+      }),
+      Animated.timing(rotateAnim, {
+        toValue,
+        duration: 300,
+        useNativeDriver: true,
+      })
+    ]).start();
+    
+    setToggleInfo(!toggleInfo);
+  };
+
+  const expandHeight = expandAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0, 200],
+  });
+
+  const rotateChevron = rotateAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['0deg', '180deg'],
+  });
+
+  const handleSelect = (session) => {
+    navigation.navigate('QRScanner', {
+      division: student.division,
+      department: student.department,
+      teacherName: session.teacherName,
+      subject: session.subject,
+      sessionId: session.sessionId,
+    });
+  };
+
+  const handleBack = () => {
+    navigation.replace('Auth');
+  };
+
+  const getAttendancePercentage = () => {
+    if (!student?.daysPresent || !student?.totalDays) return 0;
+    return ((student.daysPresent / student.totalDays) * 100).toFixed(1);
+  };
+
+  const isDefaulter = () => {
+    const percentage = getAttendancePercentage();
+    return percentage < 75;
+  };
+
+  return (
+    <LinearGradient
+      colors={THEME.gradientColors}
+      style={styles.container}
+    >
+      <AnimatedBubbles />
+      <SafeAreaView style={styles.safeArea}>
+        {/* Header Section */}
+        <View style={styles.header}>
+          <TouchableOpacity style={styles.backButton} onPress={handleBack}>
+            <Ionicons name="arrow-back" size={24} color={getIconColor()} />
+          </TouchableOpacity>
+          
+          <View style={styles.headerContent}>
+            <Text style={[styles.headerTitle, { color: THEME.textColor }]}>CLASS BOARD</Text>
+            <Text style={[styles.headerSubtitle, { color: THEME.textSecondary }]}>Active Sessions</Text>
+          </View>
+
+          <TouchableOpacity style={styles.refreshButton} onPress={fetchSessions}>
+            <Ionicons name="refresh" size={24} color={getIconColor()} />
+          </TouchableOpacity>
+        </View>
+
+        {/* Student Info Card */}
+        {student && (
+          <View style={styles.studentCard}>
+            <Pressable onPress={toggleStudentInfo}>
+              <View style={styles.studentTopSection}>
+                <View style={styles.studentAvatar}>
+                  <Text style={[styles.avatarText, { color: THEME.textColor }]}>
+                    {student.name.split(' ').map(n => n[0]).join('')}
+                  </Text>
+                </View>
+                
+                <View style={styles.studentInfo}>
+                  <View style={styles.studentNameRow}>
+                    <Text style={[styles.studentName, { color: THEME.textColor }]}>{student.name}</Text>
+                    <Animated.View style={{ transform: [{ rotate: rotateChevron }] }}>
+                      <Ionicons name="chevron-down" size={20} color={getIconColor()} />
+                    </Animated.View>
+                  </View>
+                  <Text style={[styles.studentDetails, { color: THEME.textSecondary }]}>
+                    Roll: {student.rollNo} • {student.year} • Div {student.division}
+                  </Text>
+                  <Text style={[styles.studentDepartment, { color: THEME.textTertiary }]}>{student.department}</Text>
+                </View>
+              </View>
+            </Pressable>
+
+            {/* Expandable Section - Full Width */}
+            <Animated.View 
+              style={[
+                styles.expandableSection,
+                { 
+                  maxHeight: expandHeight,
+                  opacity: expandAnim,
+                }
+              ]}
+            >
+              <View style={[styles.divider, { backgroundColor: getBorderColor() }]} />
+              
+              <View style={styles.infoRow}>
+                <Ionicons name="mail-outline" size={16} color={getIconColor(0.9)} />
+                <Text style={[styles.infoLabel, { color: THEME.textSecondary }]}>Email:</Text>
+                <Text style={[styles.infoValue, { color: THEME.textColor }]}>{student.email}</Text>
+              </View>
+
+              <View style={styles.infoRow}>
+                <Ionicons name="calendar-outline" size={16} color={getIconColor(0.9)} />
+                <Text style={[styles.infoLabel, { color: THEME.textSecondary }]}>Admission Year:</Text>
+                <Text style={[styles.infoValue, { color: THEME.textColor }]}>{student.admissionYear}</Text>
+              </View>
+
+              <View style={styles.infoRow}>
+                <Ionicons name="checkmark-circle-outline" size={16} color={getIconColor(0.9)} />
+                <Text style={[styles.infoLabel, { color: THEME.textSecondary }]}>Days Present:</Text>
+                <Text style={[styles.infoValue, { color: THEME.textColor }]}>
+                  {student.daysPresent || 0} / {student.totalDays || 0}
+                </Text>
+              </View>
+
+              <View style={styles.infoRow}>
+                <Ionicons name="stats-chart-outline" size={16} color={getIconColor(0.9)} />
+                <Text style={[styles.infoLabel, { color: THEME.textSecondary }]}>Attendance:</Text>
+                <Text style={[
+                  styles.infoValue,
+                  styles.attendanceValue,
+                  { color: THEME.textColor },
+                  isDefaulter() && styles.defaulterText
+                ]}>
+                  {getAttendancePercentage()}%
+                </Text>
+              </View>
+
+              {isDefaulter() && (
+                <View style={styles.defaulterBadge}>
+                  <Ionicons name="warning" size={14} color="#ff4444" />
+                  <Text style={styles.defaulterLabel}>Defaulter</Text>
+                </View>
+              )}
+            </Animated.View>
+          </View>
+        )}
+
+        {loading ? (
+          <View style={styles.loadingContainer}>
+            <ActivityIndicator size="large" color={getIconColor()} />
+            <Text style={[styles.loadingText, { color: THEME.textColor }]}>Loading active sessions...</Text>
+          </View>
+        ) : sessions.length === 0 ? (
+          <View style={styles.emptyStateContainer}>
+            <Ionicons name="calendar-outline" size={80} color={getIconColor(0.3)} />
+            <Text style={[styles.emptyStateTitle, { color: THEME.textColor }]}>No Active Sessions</Text>
+            <Text style={[styles.emptyStateText, { color: THEME.textSecondary }]}>
+              Check back later or contact your instructor
+            </Text>
+            <TouchableOpacity style={styles.retryButton} onPress={fetchSessions}>
+              <Ionicons name="refresh" size={20} color={getIconColor()} />
+              <Text style={[styles.retryText, { color: THEME.textColor }]}>Try Again</Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          <ScrollView style={styles.sessionsContainer} contentContainerStyle={styles.sessionsContent}>
+            <Text style={[styles.sessionsTitle, { color: THEME.textColor }]}>
+              {sessions.length} Active Session{sessions.length !== 1 ? 's' : ''}
+            </Text>
+            {sessions.map((session, index) => (
+              <TouchableOpacity
+                key={session.sessionId || index}
+                style={styles.sessionCard}
+                onPress={() => handleSelect(session)}
+                activeOpacity={0.8}
+              >
+                <View style={styles.sessionHeader}>
+                  <View style={styles.subjectBadge}>
+                    <Ionicons name="book" size={14} color={getIconColor()} />
+                    <Text style={[styles.subjectText, { color: THEME.textColor }]}>{session.subject}</Text>
+                  </View>
+                  <View style={styles.liveBadge}>
+                    <View style={styles.liveDot} />
+                    <Text style={styles.liveText}>LIVE</Text>
+                  </View>
                 </View>
 
-                {/* Student Info Card */}
-                {student && (
-                    <View style={styles.studentCard}>
-                        <View style={styles.studentAvatar}>
-                            <Text style={styles.avatarText}>
-                                {student.name.split(' ').map(n => n[0]).join('')}
-                            </Text>
-                        </View>
-                        <View style={styles.studentInfo}>
-                            <Text style={styles.studentName}>{student.name}</Text>
-                            <Text style={styles.studentDetails}>
-                                Roll: {student.rollNo} • {student.year} • Div {student.division}
-                            </Text>
-                            <Text style={styles.studentDepartment}>{student.department}</Text>
-                        </View>
-                        <View style={styles.statusBadge}>
-                            <Ionicons name="checkmark-circle" size={20} color="#4CAF50" />
-                        </View>
-                    </View>
-                )}
-
-                <ScrollView 
-                    style={styles.sessionsContainer}
-                    showsVerticalScrollIndicator={false}
-                    contentContainerStyle={styles.sessionsContent}
-                >
-                    {loading ? (
-                        <View style={styles.loadingContainer}>
-                            <ActivityIndicator size="large" color="white" />
-                            <Text style={styles.loadingText}>Loading active sessions...</Text>
-                        </View>
-                    ) : sessions.length === 0 ? (
-                        <Animated.View 
-                            style={[
-                                styles.emptyStateContainer,
-                                { opacity: fadeAnim, transform: [{ translateY: slideAnim }] }
-                            ]}
-                        >
-                            <Ionicons name="calendar-outline" size={64} color="rgba(255,255,255,0.6)" />
-                            <Text style={styles.emptyStateTitle}>No Active Sessions</Text>
-                            <Text style={styles.emptyStateText}>
-                                Check back later or contact your instructor
-                            </Text>
-                            <TouchableOpacity onPress={fetchSessions} style={styles.retryButton}>
-                                <Ionicons name="refresh" size={18} color="white" />
-                                <Text style={styles.retryText}>Try Again</Text>
-                            </TouchableOpacity>
-                        </Animated.View>
-                    ) : (
-                        <Animated.View 
-                           
-                        >
-                            <Text style={styles.sessionsTitle}>
-                                {sessions.length} Active Session{sessions.length !== 1 ? 's' : ''}
-                            </Text>
-                            
-                            {sessions.map((session, index) => (
-                                <TouchableOpacity
-                                    key={index}
-                                    style={styles.sessionCard}
-                                    onPress={() => handleSelect(session)}
-                                    activeOpacity={0.8}
-                                >
-                                    <View style={styles.sessionHeader}>
-                                        <View style={styles.subjectBadge}>
-                                            <Ionicons name="book" size={16} color="white" />
-                                            <Text style={styles.subjectText}>{session.subject}</Text>
-                                        </View>
-                                        <View style={styles.liveBadge}>
-                                            <View style={styles.liveDot} />
-                                            <Text style={styles.liveText}>LIVE</Text>
-                                        </View>
-                                    </View>
-                                    
-                                    <View style={styles.sessionBody}>
-                                        <View style={styles.teacherInfo}>
-                                            <Ionicons name="person" size={20} color="#667eea" />
-                                            <Text style={styles.teacherName}>
-                                                {session.teacherName
-                                                    ? session.teacherName.charAt(0).toUpperCase() + session.teacherName.slice(1)
-                                                    : ''}
-                                             </Text>
-
-                                        </View>
-                                        
-                                        <View style={styles.sessionMeta}>
-                                            <View style={styles.metaItem}>
-                                                <Ionicons name="time" size={14} color="rgba(255,255,255,0.7)" />
-                                                <Text style={styles.metaText}>Started recently</Text>
-                                            </View>
-                                            <View style={styles.metaItem}>
-                                                <Ionicons name="location" size={14} color="rgba(255,255,255,0.7)" />
-                                                <Text style={styles.metaText}>Location required</Text>
-                                            </View>
-                                        </View>
-                                    </View>
-                                    
-                                    <View style={styles.sessionFooter}>
-                                        <Text style={styles.joinText}>Tap to join session</Text>
-                                        <Ionicons name="chevron-forward" size={18} color="rgba(255,255,255,0.7)" />
-                                    </View>
-                                </TouchableOpacity>
-                            ))}
-
-
-                            
-                        </Animated.View>
-                    )}
-                </ScrollView>
-
-                {/* Bottom Info */}
-                <View style={styles.bottomInfo}>
-                    <Ionicons name="information-circle" size={16} color="rgba(255,255,255,0.8)" />
-                    <Text style={styles.bottomText}>
-                        Sessions auto-refresh • Location verification required
+                <View style={styles.sessionBody}>
+                  <View style={styles.teacherInfo}>
+                    <Ionicons name="person-circle" size={24} color={getIconColor()} />
+                    <Text style={[styles.teacherName, { color: THEME.textColor }]}>
+                      {session.teacherName ? session.teacherName.charAt(0).toUpperCase() + session.teacherName.slice(1) : ''}
                     </Text>
+                  </View>
+
+                  <View style={styles.sessionMeta}>
+                    <View style={styles.metaItem}>
+                      <Ionicons name="time" size={14} color={getIconColor(0.7)} />
+                      <Text style={[styles.metaText, { color: THEME.textSecondary }]}>Started recently</Text>
+                    </View>
+                    <View style={styles.metaItem}>
+                      <Ionicons name="location" size={14} color={getIconColor(0.7)} />
+                      <Text style={[styles.metaText, { color: THEME.textSecondary }]}>Location required</Text>
+                    </View>
+                  </View>
                 </View>
-            </SafeAreaView>
-        </LinearGradient>
-    );
+
+                <View style={[styles.sessionFooter, { borderTopColor: getBorderColor(0.1) }]}>
+                  <Text style={[styles.joinText, { color: THEME.textColor }]}>Tap to join session</Text>
+                  <Ionicons name="arrow-forward-circle" size={24} color={getIconColor()} />
+                </View>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+        )}
+
+        {/* Bottom Info */}
+        <View style={styles.bottomInfo}>
+          <Ionicons name="information-circle" size={16} color={getIconColor(0.8)} />
+          <Text style={[styles.bottomText, { color: THEME.textSecondary }]}>
+            Sessions auto-refresh • Location verification required
+          </Text>
+        </View>
+      </SafeAreaView>
+    </LinearGradient>
+  );
 };
 
 const styles = StyleSheet.create({
-    container: {
-        flex: 1,
-    },
-    safeArea: {
-        flex: 1,
-        paddingHorizontal: 20,
-    },
-    header: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        paddingTop: 20,
-        paddingBottom: 30,
-    },
-    backButton: {
-        width: 44,
-        height: 44,
-        borderRadius: 22,
-        backgroundColor: 'rgba(255,255,255,0.2)',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    headerContent: {
-        alignItems: 'center',
-        flex: 1,
-    },
-    headerTitle: {
-        fontSize: 24,
-        fontWeight: '300',
-        color: 'white',
-        marginTop: 8,
-        letterSpacing: 2,
-    },
-    headerSubtitle: {
-        fontSize: 14,
-        color: 'rgba(255,255,255,0.8)',
-        marginTop: 4,
-    },
-    refreshButton: {
-        width: 44,
-        height: 44,
-        borderRadius: 22,
-        backgroundColor: 'rgba(255,255,255,0.2)',
-        alignItems: 'center',
-        justifyContent: 'center',
-    },
-    spinning: {
-        transform: [{ rotate: '360deg' }],
-    },
-    studentCard: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: 'rgba(255,255,255,0.15)',
-        borderRadius: 16,
-        padding: 16,
-        marginBottom: 24,
-        borderWidth: 1,
-        borderColor: 'rgba(255,255,255,0.2)',
-    },
-    studentAvatar: {
-        width: 50,
-        height: 50,
-        borderRadius: 25,
-        backgroundColor: 'rgba(255,255,255,0.3)',
-        alignItems: 'center',
-        justifyContent: 'center',
-        marginRight: 16,
-    },
-    avatarText: {
-        fontSize: 18,
-        fontWeight: 'bold',
-        color: 'white',
-    },
-    studentInfo: {
-        flex: 1,
-    },
-    studentName: {
-        fontSize: 18,
-        fontWeight: '600',
-        color: 'white',
-        marginBottom: 4,
-    },
-    studentDetails: {
-        fontSize: 14,
-        color: 'rgba(255,255,255,0.8)',
-        marginBottom: 2,
-    },
-    studentDepartment: {
-        fontSize: 12,
-        color: 'rgba(255,255,255,0.6)',
-        fontWeight: '500',
-    },
-    statusBadge: {
-        marginLeft: 12,
-    },
-    sessionsContainer: {
-        flex: 1,
-    },
-    sessionsContent: {
-        paddingBottom: 20,
-    },
-    loadingContainer: {
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingVertical: 60,
-    },
-    loadingText: {
-        color: 'white',
-        marginTop: 16,
-        fontSize: 16,
-    },
-    emptyStateContainer: {
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingVertical: 60,
-    },
-    emptyStateTitle: {
-        fontSize: 24,
-        fontWeight: '300',
-        color: 'white',
-        marginTop: 24,
-        marginBottom: 12,
-    },
-    emptyStateText: {
-        fontSize: 16,
-        color: 'rgba(255,255,255,0.7)',
-        textAlign: 'center',
-        lineHeight: 24,
-        marginBottom: 32,
-    },
-    retryButton: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: 'rgba(255,255,255,0.2)',
-        paddingHorizontal: 24,
-        paddingVertical: 12,
-        borderRadius: 25,
-        borderWidth: 1,
-        borderColor: 'rgba(255,255,255,0.3)',
-    },
-    retryText: {
-        color: 'white',
-        marginLeft: 8,
-        fontSize: 16,
-        fontWeight: '500',
-    },
-    sessionsTitle: {
-        fontSize: 18,
-        fontWeight: '500',
-        color: 'white',
-        marginBottom: 20,
-        textAlign: 'center',
-    },
-    sessionCard: {
-        backgroundColor: 'rgba(255,255,255,0.1)',
-        borderRadius: 16,
-        padding: 20,
-        marginBottom: 16,
-        borderWidth: 1,
-        borderColor: '#50a3a2',
-        shadowColor: '#000',
-        shadowOffset: { width: 0, height: 4 },
-        shadowOpacity: 0.1,
-        shadowRadius: 12,
-        // elevation: 4,
-    },
-    sessionHeader: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-        alignItems: 'center',
-        marginBottom: 16,
-    },
-    subjectBadge: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: 'rgba(255,255,255,0.2)',
-        paddingHorizontal: 12,
-        paddingVertical: 6,
-        borderRadius: 16,
-    },
-    subjectText: {
-        color: 'white',
-        fontSize: 14,
-        fontWeight: '600',
-        marginLeft: 6,
-    },
-    liveBadge: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        backgroundColor: '#FF4444',
-        paddingHorizontal: 10,
-        paddingVertical: 4,
-        borderRadius: 12,
-    },
-    liveDot: {
-        width: 6,
-        height: 6,
-        borderRadius: 3,
-        backgroundColor: 'white',
-        marginRight: 6,
-    },
-    liveText: {
-        color: 'white',
-        fontSize: 12,
-        fontWeight: 'bold',
-    },
-    sessionBody: {
-        marginBottom: 16,
-    },
-    teacherInfo: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        marginBottom: 12,
-    },
-    teacherName: {
-        fontSize: 18,
-        fontWeight: '600',
-        color: 'white',
-        marginLeft: 10,
-    },
-    sessionMeta: {
-        flexDirection: 'row',
-        justifyContent: 'space-between',
-    },
-    metaItem: {
-        flexDirection: 'row',
-        alignItems: 'center',
-    },
-    metaText: {
-        fontSize: 12,
-        color: 'rgba(255,255,255,0.7)',
-        marginLeft: 6,
-    },
-    sessionFooter: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        paddingTop: 16,
-        borderTopWidth: 1,
-        borderTopColor: 'rgba(255,255,255,0.1)',
-    },
-    joinText: {
-        fontSize: 16,
-        color: 'white',
-        fontWeight: '500',
-    },
-    bottomInfo: {
-        flexDirection: 'row',
-        alignItems: 'center',
-        justifyContent: 'center',
-        paddingVertical: 16,
-    },
-    bottomText: {
-        fontSize: 12,
-        color: 'rgba(255,255,255,0.8)',
-        marginLeft: 8,
-        textAlign: 'center',
-    },
+  container: {
+    flex: 1,
+  },
+  safeArea: {
+    flex: 1,
+    paddingHorizontal: 20,
+  },
+  header: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 20,
+    paddingBottom: 30,
+  },
+  backButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: getCardBackground(0.2),
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  headerContent: {
+    alignItems: 'center',
+    flex: 1,
+  },
+  headerTitle: {
+    fontSize: 24,
+    fontWeight: '300',
+    marginTop: 8,
+    letterSpacing: 2,
+  },
+  headerSubtitle: {
+    fontSize: 14,
+    marginTop: 4,
+  },
+  refreshButton: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: getCardBackground(0.2),
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  studentCard: {
+    backgroundColor: getCardBackground(0.15),
+    borderRadius: 16,
+    padding: 16,
+    marginBottom: 24,
+    borderWidth: 1,
+    borderColor: getBorderColor(0.2),
+  },
+  studentTopSection: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+  },
+  studentAvatar: {
+    width: 50,
+    height: 50,
+    borderRadius: 25,
+    backgroundColor: getCardBackground(0.3),
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 16,
+  },
+  avatarText: {
+    fontSize: 18,
+    fontWeight: 'bold',
+  },
+  studentInfo: {
+    flex: 1,
+  },
+  studentNameRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  studentName: {
+    fontSize: 18,
+    fontWeight: '600',
+  },
+  studentDetails: {
+    fontSize: 14,
+    marginBottom: 2,
+  },
+  studentDepartment: {
+    fontSize: 12,
+    fontWeight: '500',
+  },
+  expandableSection: {
+    overflow: 'hidden',
+  },
+  divider: {
+    height: 1,
+    marginVertical: 12,
+  },
+  infoRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 8,
+  },
+  infoLabel: {
+    fontSize: 13,
+    marginLeft: 8,
+    fontWeight: '500',
+    minWidth: 110,
+  },
+  infoValue: {
+    fontSize: 13,
+    flex: 1,
+  },
+  attendanceValue: {
+    fontWeight: '600',
+  },
+  defaulterText: {
+    color: '#ff4444',
+  },
+  defaulterBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: 'rgba(255,68,68,0.2)',
+    paddingHorizontal: 10,
+    paddingVertical: 6,
+    borderRadius: 12,
+    marginTop: 8,
+    alignSelf: 'flex-start',
+    borderWidth: 1,
+    borderColor: 'rgba(255,68,68,0.3)',
+  },
+  defaulterLabel: {
+    fontSize: 12,
+    color: '#ff4444',
+    fontWeight: '600',
+    marginLeft: 6,
+  },
+  sessionsContainer: {
+    flex: 1,
+  },
+  sessionsContent: {
+    paddingBottom: 20,
+  },
+  loadingContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 60,
+  },
+  loadingText: {
+    marginTop: 16,
+    fontSize: 16,
+  },
+  emptyStateContainer: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 60,
+  },
+  emptyStateTitle: {
+    fontSize: 24,
+    fontWeight: '300',
+    marginTop: 24,
+    marginBottom: 12,
+  },
+  emptyStateText: {
+    fontSize: 16,
+    textAlign: 'center',
+    lineHeight: 24,
+    marginBottom: 32,
+  },
+  retryButton: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: getCardBackground(0.2),
+    paddingHorizontal: 24,
+    paddingVertical: 12,
+    borderRadius: 25,
+    borderWidth: 1,
+    borderColor: getBorderColor(0.3),
+  },
+  retryText: {
+    marginLeft: 8,
+    fontSize: 16,
+    fontWeight: '500',
+  },
+  sessionsTitle: {
+    fontSize: 18,
+    fontWeight: '500',
+    marginBottom: 20,
+    textAlign: 'center',
+  },
+  sessionCard: {
+    backgroundColor: getCardBackground(0.1),
+    borderRadius: 16,
+    padding: 20,
+    marginBottom: 16,
+    borderWidth: 1,
+    borderColor: '#50a3a2',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.1,
+    shadowRadius: 12,
+  },
+  sessionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 16,
+  },
+  subjectBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: getCardBackground(0.2),
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
+  },
+  subjectText: {
+    fontSize: 14,
+    fontWeight: '600',
+    marginLeft: 6,
+  },
+  liveBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#FF4444',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+    borderRadius: 12,
+  },
+  liveDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: 'white',
+    marginRight: 6,
+  },
+  liveText: {
+    color: 'white',
+    fontSize: 12,
+    fontWeight: 'bold',
+  },
+  sessionBody: {
+    marginBottom: 16,
+  },
+  teacherInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  teacherName: {
+    fontSize: 18,
+    fontWeight: '600',
+    marginLeft: 10,
+  },
+  sessionMeta: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  metaItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  metaText: {
+    fontSize: 12,
+    marginLeft: 6,
+  },
+  sessionFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingTop: 16,
+    borderTopWidth: 1,
+  },
+  joinText: {
+    fontSize: 16,
+    fontWeight: '500',
+  },
+  bottomInfo: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 16,
+  },
+  bottomText: {
+    fontSize: 12,
+    marginLeft: 8,
+    textAlign: 'center',
+  },
 });
+
 export default SelectClass;

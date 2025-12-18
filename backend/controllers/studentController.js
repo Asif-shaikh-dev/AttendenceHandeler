@@ -195,7 +195,7 @@ exports.markFaceAttendance = async (req, res) => {
   try {
     const student = await AttendStudent.findById(studentId);
     if (!student) return res.status(404).json({ message: "Student not found" });
-    console.log('clara0',studentId, sessionData, studentLocation, deviceId)
+    // console.log('clara0',studentId, sessionData, studentLocation, deviceId)
     // Same device security check as scanQR
     if (!deviceId || student.deviceId !== deviceId) {
       console.error(`🚨 SECURITY ALERT: Fake attendance attempt by ${student.email}`);
@@ -219,7 +219,7 @@ exports.markFaceAttendance = async (req, res) => {
     // if (student.lastScanAt && now - new Date(student.lastScanAt) < 30 * 60 * 1000) {
     //   return res.status(403).json({ message: "Scan blocked: wait 30 minutes" });
     // }
-    console.log('chalra1')
+    // console.log('chalra1')
     
     // Create exact same attendance log as scanQR
     const log = new AttendLog({ 
@@ -232,16 +232,16 @@ exports.markFaceAttendance = async (req, res) => {
       .digest('hex')
     });
     await log.save();
-    console.log('chalra2')
+    // console.log('chalra2')
     
     // Same update as scanQR
     student.lastScanAt = now;
     await student.save();
-    console.log('chalra3')
+    // console.log('chalra3')
     
     res.json({ message: "Attendance marked successfully" });
     
-    console.log('chalra4')
+    // console.log('chalra4')
   } catch (err) {
     console.error("Face Attendance Error:", err);
     res.status(500).json({ message: "Server error" });

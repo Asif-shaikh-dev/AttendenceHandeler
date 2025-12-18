@@ -97,7 +97,7 @@ export default function TeacherLogin() {
           )}
         </TouchableOpacity>
 
-        <TouchableOpacity onPress={() => navigation.goBack()}>
+        <TouchableOpacity onPress={() => navigation.navigate('Auth')}>
           <Text style={styles.back}>← Back to student login</Text>
         </TouchableOpacity>
       </SafeAreaView>

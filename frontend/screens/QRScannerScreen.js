@@ -15,6 +15,7 @@ import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
 const { width: screenWidth, height: screenHeight } = Dimensions.get('window');
 import { useRoute } from '@react-navigation/native';
+import { THEME } from './theme2';
 
 export default function QRScannerScreen() {
   const route = useRoute();
@@ -178,7 +179,7 @@ export default function QRScannerScreen() {
         timeout: 10000,
       });
       setLocation(currentLocation);
-      console.log('Current location acquired:', currentLocation.coords);
+      // console.log('Current location acquired:', currentLocation.coords);
     } catch (error) {
       console.log('Error getting location:', error);
       Toast.show({
@@ -300,7 +301,7 @@ export default function QRScannerScreen() {
       });
 
       if (response.data.success) {
-        console.log('Face verification successful broo:', response.data);
+        // console.log('Face verification successful broo:', response.data);
         if (response.data.student.studentId !== studentId) {
           Toast.show({
             type: 'error',
@@ -382,7 +383,7 @@ export default function QRScannerScreen() {
 
   const validateSessionWithLocation = async (sessionId, studentLocation) => {
     try {
-      console.log('Validating session with location:', studentLocation);
+      // console.log('Validating session with location:', studentLocation);
       
       const validationRes = await axios.get(`/teachers/validate-session/${sessionId}`, {
         params: {
@@ -391,7 +392,7 @@ export default function QRScannerScreen() {
         }
       });
       
-      console.log('Server validation response:', validationRes.data);
+      // console.log('Server validation response:', validationRes.data);
 
       if (!validationRes.data.presentyActive) {
         return {
@@ -441,6 +442,7 @@ export default function QRScannerScreen() {
       let qr;
       try {
         qr = JSON.parse(data);
+        console.log('Scanned QR data:', qr);
       } catch (err) {
         Toast.show({ type: 'error', text1: 'QR data corrupted' });
         setScanned(false);
@@ -516,12 +518,12 @@ export default function QRScannerScreen() {
 
       Toast.show({ type: 'success', text1: 'Attendance marked successfully' });
 
-      const blockUntil = Date.now() + 30 * 60 * 1000;
-      await AsyncStorage.setItem('blockedUntil', blockUntil.toString());
+      // const blockUntil = Date.now() + 30 * 60 * 1000;
+      // await AsyncStorage.setItem('blockedUntil', blockUntil.toString());
 
-      await AsyncStorage.removeItem('token');
-      await AsyncStorage.removeItem('studentId');
-      navigation.replace('Auth');
+      // await AsyncStorage.removeItem('token');
+      // await AsyncStorage.removeItem('studentId');
+      // navigation.replace('Auth');
 
     } catch (err) {
       console.log('Scan error:', err);
@@ -539,7 +541,7 @@ export default function QRScannerScreen() {
 
   if (!permission.granted) {
     return (
-      <LinearGradient colors={['#50a3a2', '#53e3a6']} style={styles.container}>
+      <LinearGradient colors={THEME.gradientColors} style={styles.container}>
         <SafeAreaView style={styles.center}>
           <Ionicons name="camera-outline" size={80} color="white" />
           <Text style={styles.permissionTitle}>Camera Access Required</Text>
@@ -556,7 +558,7 @@ export default function QRScannerScreen() {
 
   if (!locationPermission) {
     return (
-      <LinearGradient colors={['#50a3a2', '#53e3a6']} style={styles.container}>
+      <LinearGradient colors={THEME.gradientColors} style={styles.container}>
         <SafeAreaView style={styles.center}>
           <Ionicons name="location-outline" size={80} color="white" />
           <Text style={styles.permissionTitle}>Location Access Required</Text>
@@ -576,7 +578,7 @@ export default function QRScannerScreen() {
 
   if (validatingSession) {
     return (
-      <LinearGradient colors={['#667eea', '#764ba2']} style={styles.container}>
+      <LinearGradient colors={THEME.gradientColors} style={styles.container}>
         <SafeAreaView style={styles.center}>
           <ActivityIndicator size="large" color="white" />
           <Text style={styles.loadingText}>Validating session...</Text>
@@ -587,7 +589,7 @@ export default function QRScannerScreen() {
 
   return (
     <LinearGradient
-      colors={['#667eea', '#764ba2']}
+      colors={THEME.gradientColors}
       style={styles.container}
       start={{ x: 0, y: 0 }}
       end={{ x: 1, y: 1 }}
@@ -981,7 +983,7 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: 5,
     alignSelf: 'center',
-    backgroundColor: 'rgba(102, 126, 234, 0.9)',
+    backgroundColor: 'rgba(0,0,0,0.7)',
     padding: 15,
     borderRadius: 40,
     borderWidth: 3,

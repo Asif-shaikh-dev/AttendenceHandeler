@@ -22,6 +22,7 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import axios from "../config/api";
 import axiosPy from "../config/pyapi";
 import Toast from "react-native-toast-message";
+import { THEME, getIconColor, getCardBackground, getBorderColor } from "./theme2";
 
 const { width: screenWidth, height: screenHeight } = Dimensions.get("window");
 
@@ -38,7 +39,7 @@ export default function EnhancedSecureFaceRegistrationScreen() {
   const [processingStep, setProcessingStep] = useState("");
   const [qualityScore, setQualityScore] = useState(null);
   const [cameraReady, setCameraReady] = useState(false);
-  const [cameraKey, setCameraKey] = useState(0); // For forcing camera restart
+  const [cameraKey, setCameraKey] = useState(0);
   const navigation = useNavigation();
   const cameraRef = useRef(null);
   const pulseAnimation = useRef(new Animated.Value(1)).current;
@@ -48,7 +49,6 @@ export default function EnhancedSecureFaceRegistrationScreen() {
     loadStudentData();
     startPulseAnimation();
 
-    // Delay camera initialization to fix blank screen
     const timer = setTimeout(() => {
       setCameraReady(true);
     }, 500);
@@ -126,44 +126,43 @@ export default function EnhancedSecureFaceRegistrationScreen() {
       setCheckingRegistration(false);
     }
   };
- 
 
-const preValidateFace = async (base64Image) => {
-  try {
-    setProcessingStep("Validating image quality...");
+  const preValidateFace = async (base64Image) => {
+    try {
+      setProcessingStep("Validating image quality...");
 
-    const response = await axiosPy.post("/face/validate", {
-      imageData: base64Image, 
-    });
+      const response = await axiosPy.post("/face/validate", {
+        imageData: base64Image,
+      });
 
-    if (response.data.success) {
-      setValidationResult(response.data);
-      console.log("Validation response:", response.data);
+      if (response.data.success) {
+        setValidationResult(response.data);
+        console.log("Validation response:", response.data);
 
-      setQualityScore(response.data.quality_score || 0);
+        setQualityScore(response.data.quality_score || 0);
 
-      return response.data.ready;
-    } else {
-      Alert.alert(
-        "Image Quality Issue",
-        `${response.data.message}\n\nSuggestions:\n${response.data.suggestions?.join("\n• ") || "Please try again"}`,
-        [{ text: "OK", onPress: () => restartCamera() }]
-      );
+        return response.data.ready;
+      } else {
+        Alert.alert(
+          "Image Quality Issue",
+          `${response.data.message}\n\nSuggestions:\n${response.data.suggestions?.join("\n• ") || "Please try again"}`,
+          [{ text: "OK", onPress: () => restartCamera() }]
+        );
+        return false;
+      }
+    } catch (error) {
+      console.log("Validation error:", error);
+      console.log("Error response:", error.response?.data);
+
+      Toast.show({
+        type: "error",
+        text1: "Validation Failed",
+        text2: error.response?.data?.message || "Please try again",
+      });
+      restartCamera();
       return false;
     }
-  } catch (error) {
-    console.log("Validation error:", error);
-    console.log("Error response:", error.response?.data);
-
-    Toast.show({
-      type: "error",
-      text1: "Validation Failed",
-      text2: error.response?.data?.message || "Please try again",
-    });
-    restartCamera();
-    return false;
-  }
-};
+  };
 
   const checkForDuplicates = async (base64Image) => {
     try {
@@ -172,7 +171,7 @@ const preValidateFace = async (base64Image) => {
       const response = await axiosPy.post("/face/check-duplicate", {
         imageData: base64Image,
         excludeStudentId: studentId,
-        threshold: 0.45, // Use stricter threshold
+        threshold: 0.45,
       });
 
       if (response.data.success) {
@@ -180,7 +179,6 @@ const preValidateFace = async (base64Image) => {
 
         if (response.data.is_duplicate) {
           const duplicate = response.data.duplicate;
-          // console.log("Duplicate detected:", is_duplicate);
           Alert.alert(
             "Duplicate Face Detected",
             `This face is already registered by:\n\n` +
@@ -191,7 +189,7 @@ const preValidateFace = async (base64Image) => {
             [
               {
                 text: "OK",
-                onPress: () => restartCamera(), // Restart camera on duplicate
+                onPress: () => restartCamera(),
               },
             ]
           );
@@ -226,7 +224,6 @@ const preValidateFace = async (base64Image) => {
     setProcessingStep("");
     setIsProcessing(false);
 
-    // Force camera restart by changing key
     setCameraKey((prev) => prev + 1);
     setCameraReady(false);
 
@@ -242,20 +239,16 @@ const preValidateFace = async (base64Image) => {
       setIsProcessing(true);
       setProcessingStep("Capturing image...");
 
-      // Use it in your takePicture function
-
-      // Take picture with specific settings
       const photo = await cameraRef.current.takePictureAsync({
-        quality: 0.8, // Reduced quality for better processing
+        quality: 0.8,
         base64: true,
         skipProcessing: false,
         mirror: false,
-        exif: false, // Disable EXIF data
+        exif: false,
       });
 
       let finalPhoto = photo;
 
-      // Handle front camera flip
       if (facing === "front") {
         const manipulated = await ImageManipulator.manipulateAsync(
           photo.uri,
@@ -269,7 +262,6 @@ const preValidateFace = async (base64Image) => {
         finalPhoto = manipulated;
       }
 
-      // Ensure we have valid base64 data
       if (!finalPhoto.base64) {
         throw new Error("Failed to capture image with base64 data");
       }
@@ -277,23 +269,16 @@ const preValidateFace = async (base64Image) => {
       setCapturedImage(finalPhoto);
       fadeIn();
 
-      // Clean the base64 string - remove data URL prefix if present
       let cleanBase64 = finalPhoto.base64;
       if (cleanBase64.includes(",")) {
         cleanBase64 = cleanBase64.split(",")[1];
       }
-      // const debugResult = await debugImageProcessing(cleanBase64);
-      // if (debugResult) {
-      //   console.log('Image processing debug info:', debugResult);
-      // }
 
-      // Step 1: Pre-validate image quality
       const isValidImage = await preValidateFace(cleanBase64);
       if (!isValidImage) {
         return;
       }
 
-      // Step 2: Check for duplicates
       const isDuplicateCheckPassed = await checkForDuplicates(cleanBase64);
       if (!isDuplicateCheckPassed) {
         return;
@@ -330,18 +315,16 @@ const preValidateFace = async (base64Image) => {
 
       const studentId = await AsyncStorage.getItem("studentId");
 
-      // Clean the base64 string
       let cleanBase64 = capturedImage.base64;
       if (cleanBase64.includes(",")) {
         cleanBase64 = cleanBase64.split(",")[1];
       }
 
-      // Send with proper data URL prefix for server
       const imageDataWithPrefix = `data:image/jpeg;base64,${cleanBase64}`;
 
       const response = await axiosPy.post("/face/register", {
         studentId,
-        imageData: imageDataWithPrefix, // Send with proper prefix
+        imageData: imageDataWithPrefix,
         studentInfo: {
           name: student?.name,
           rollNo: student?.rollNo,
@@ -398,12 +381,10 @@ const preValidateFace = async (base64Image) => {
     }
   };
 
-
   const toggleCameraFacing = () => {
     const newFacing = facing === "front" ? "back" : "front";
     setFacing(newFacing);
 
-    // Force camera restart on toggle to fix initialization
     setCameraKey((prev) => prev + 1);
     setCameraReady(false);
 
@@ -421,16 +402,16 @@ const preValidateFace = async (base64Image) => {
   if (!permission) {
     return (
       <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#667eea" />
+        <ActivityIndicator size="large" color={getIconColor(0.8)} />
       </View>
     );
   }
 
   if (!permission.granted) {
     return (
-      <LinearGradient colors={["#667eea", "#764ba2"]} style={styles.container}>
+      <LinearGradient colors={THEME.gradientColors} style={styles.container}>
         <SafeAreaView style={styles.permissionContainer}>
-          <Ionicons name="camera-outline" size={80} color="white" />
+          <Ionicons name="camera-outline" size={80} color={getIconColor()} />
           <Text style={styles.permissionTitle}>Camera Access Required</Text>
           <Text style={styles.permissionMessage}>
             We need camera access to register your face for secure attendance
@@ -450,14 +431,13 @@ const preValidateFace = async (base64Image) => {
   }
 
   return (
-    <LinearGradient colors={["#667eea", "#764ba2"]} style={styles.container}>
+    <LinearGradient colors={THEME.gradientColors} style={styles.container}>
       <SafeAreaView style={styles.safeArea}>
         <KeyboardAvoidingView
           style={{ flex: 1 }}
           behavior={Platform.OS === "ios" ? "padding" : "height"}
           keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 20}
         >
-          {/* Fixed Header - No ScrollView to prevent camera interference */}
           <View style={styles.header}>
             <Text style={styles.title}>Secure Face Registration</Text>
             <Text style={styles.subtitle}>
@@ -467,11 +447,10 @@ const preValidateFace = async (base64Image) => {
             </Text>
           </View>
 
-          {/* Status Indicator */}
           <View style={styles.statusContainer}>
             {checkingRegistration ? (
               <View style={[styles.statusIndicator, styles.statusLoading]}>
-                <ActivityIndicator size="small" color="white" />
+                <ActivityIndicator size="small" color={getIconColor()} />
                 <Text style={styles.statusText}>
                   Checking registration status...
                 </Text>
@@ -486,7 +465,7 @@ const preValidateFace = async (base64Image) => {
                 <Ionicons
                   name={hasFaceRegistered ? "refresh" : "person-add"}
                   size={16}
-                  color="white"
+                  color={getIconColor()}
                 />
                 <Text style={styles.statusText}>
                   {hasFaceRegistered
@@ -508,18 +487,18 @@ const preValidateFace = async (base64Image) => {
 
               {isProcessing && processingStep && (
                 <View style={styles.processingIndicator}>
-                  <ActivityIndicator size="small" color="white" />
+                  <ActivityIndicator size="small" color={getIconColor()} />
                   <Text style={styles.processingText}>{processingStep}</Text>
                 </View>
               )}
-              
+
               {!isProcessing && (
                 <>
                   {qualityScore !== null && qualityScore !== undefined && (
                     <View
                       style={[
                         styles.qualityIndicator,
-                        { borderColor: getQualityColor(qualityScore) },
+                        { borderColor: getBorderColor() },
                       ]}
                     >
                       <Ionicons
@@ -554,7 +533,7 @@ const preValidateFace = async (base64Image) => {
                         <Ionicons
                           name="shield-checkmark"
                           size={20}
-                          color="#4CAF50"
+                          color={THEME.textColor}
                         />
                         <Text style={styles.successText}>
                           No duplicate detected ✓
@@ -570,7 +549,7 @@ const preValidateFace = async (base64Image) => {
                     style={[styles.actionButton, styles.retakeButton]}
                     onPress={restartCamera}
                   >
-                    <Ionicons name="refresh" size={20} color="white" />
+                    <Ionicons name="refresh" size={20} color={getIconColor()} />
                     <Text style={styles.buttonText}>Retake</Text>
                   </TouchableOpacity>
 
@@ -583,7 +562,7 @@ const preValidateFace = async (base64Image) => {
                         <Ionicons
                           name="checkmark-circle"
                           size={20}
-                          color="white"
+                          color={getIconColor()}
                         />
                         <Text style={styles.buttonText}>
                           {hasFaceRegistered ? "Update" : "Register"}
@@ -598,7 +577,7 @@ const preValidateFace = async (base64Image) => {
               <View style={styles.cameraContainer}>
                 {cameraReady ? (
                   <CameraView
-                    key={cameraKey} // Force restart with key change
+                    key={cameraKey}
                     ref={cameraRef}
                     style={styles.camera}
                     facing={facing}
@@ -609,14 +588,14 @@ const preValidateFace = async (base64Image) => {
                     style={[
                       styles.camera,
                       {
-                        backgroundColor: "#000",
-                        justifyContent: "center",
-                        alignItems: "center",
+                        backgroundColor: '#000',
+                        justifyContent: 'center',
+                        alignItems: 'center',
                       },
                     ]}
                   >
-                    <ActivityIndicator size="large" color="white" />
-                    <Text style={{ color: "white", marginTop: 10 }}>
+                    <ActivityIndicator size="large" color={getIconColor()} />
+                    <Text style={{ color: getIconColor(), marginTop: 10 }}>
                       Initializing camera...
                     </Text>
                   </View>
@@ -661,7 +640,7 @@ const preValidateFace = async (base64Image) => {
                   onPress={toggleCameraFacing}
                   disabled={isProcessing}
                 >
-                  <Ionicons name="camera-reverse" size={24} color="white" />
+                  <Ionicons name="camera-reverse" size={24} color={getIconColor()} />
                 </TouchableOpacity>
 
                 <TouchableOpacity
@@ -673,9 +652,9 @@ const preValidateFace = async (base64Image) => {
                   disabled={isProcessing || !cameraReady}
                 >
                   {isProcessing ? (
-                    <ActivityIndicator size="large" color="white" />
+                    <ActivityIndicator size="large" color={getIconColor()} />
                   ) : (
-                    <Ionicons name="camera" size={36} color="white" />
+                    <Ionicons name="camera" size={36} color={getIconColor()} />
                   )}
                 </TouchableOpacity>
 
@@ -690,16 +669,16 @@ const preValidateFace = async (base64Image) => {
                     });
                   }}
                 >
-                  <Ionicons name="help-circle" size={24} color="white" />
+                  <Ionicons name="help-circle" size={24} color={getIconColor()} />
                 </TouchableOpacity>
               </View>
             </View>
           )}
-
+{/* 
           {student && (
             <View style={styles.studentInfoCard}>
               <View style={styles.studentAvatar}>
-                <Ionicons name="person" size={30} color="white" />
+                <Ionicons name="person" size={30} color={getIconColor()} />
               </View>
               <View style={styles.studentDetails}>
                 <Text style={styles.studentName}>{student.name}</Text>
@@ -709,7 +688,7 @@ const preValidateFace = async (base64Image) => {
                 </Text>
               </View>
             </View>
-          )}
+          )} */}
         </KeyboardAvoidingView>
       </SafeAreaView>
     </LinearGradient>
@@ -738,27 +717,27 @@ const styles = StyleSheet.create({
   permissionTitle: {
     fontSize: 24,
     fontWeight: "bold",
-    color: "white",
+    color: THEME.textColor,
     marginTop: 20,
     marginBottom: 15,
   },
   permissionMessage: {
     fontSize: 16,
-    color: "rgba(255,255,255,0.9)",
+    color: THEME.textSecondary,
     textAlign: "center",
     marginBottom: 30,
     lineHeight: 24,
   },
   permissionButton: {
-    backgroundColor: "rgba(255,255,255,0.2)",
+    backgroundColor: getCardBackground(0.2),
     paddingHorizontal: 30,
     paddingVertical: 15,
     borderRadius: 25,
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.3)",
+    borderColor: getBorderColor(0.3),
   },
   permissionButtonText: {
-    color: "white",
+    color: THEME.textColor,
     fontSize: 16,
     fontWeight: "bold",
   },
@@ -771,13 +750,13 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 24,
     fontWeight: "bold",
-    color: "white",
+    color: THEME.textColor,
     marginBottom: 5,
     textAlign: "center",
   },
   subtitle: {
     fontSize: 14,
-    color: "rgba(255,255,255,0.8)",
+    color: THEME.textSecondary,
     textAlign: "center",
     lineHeight: 18,
   },
@@ -789,14 +768,14 @@ const styles = StyleSheet.create({
   statusIndicator: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "rgba(255,255,255,0.15)",
+    backgroundColor: getCardBackground(0.15),
     paddingHorizontal: 12,
     paddingVertical: 8,
     borderRadius: 15,
     gap: 6,
   },
   statusLoading: {
-    backgroundColor: "rgba(255,255,255,0.2)",
+    backgroundColor: getCardBackground(0.2),
   },
   statusInfo: {
     backgroundColor: "rgba(33, 150, 243, 0.8)",
@@ -805,7 +784,7 @@ const styles = StyleSheet.create({
     backgroundColor: "rgba(255, 152, 0, 0.8)",
   },
   statusText: {
-    color: "white",
+    color: THEME.textColor,
     fontSize: 12,
     fontWeight: "600",
   },
@@ -815,7 +794,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
   },
   cameraContainer: {
-    height: screenHeight * 0.4, // Fixed height to prevent scrolling issues
+    height: screenHeight * 0.4,
     borderRadius: 20,
     overflow: "hidden",
     position: "relative",
@@ -844,7 +823,7 @@ const styles = StyleSheet.create({
     height: 180,
     borderRadius: 75,
     borderWidth: 2,
-    borderColor: "rgba(255,255,255,0.8)",
+    borderColor: getBorderColor(0.8),
     borderStyle: "dashed",
   },
   guideContainer: {
@@ -852,7 +831,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
   },
   guideText: {
-    color: "white",
+    color: THEME.textColor,
     fontSize: 14,
     fontWeight: "bold",
     textAlign: "center",
@@ -869,7 +848,7 @@ const styles = StyleSheet.create({
     borderRadius: 10,
   },
   tipText: {
-    color: "rgba(255,255,255,0.9)",
+    color: THEME.textSecondary,
     fontSize: 10,
     lineHeight: 14,
     textAlign: "center",
@@ -883,7 +862,7 @@ const styles = StyleSheet.create({
     paddingBottom: 10,
   },
   switchButton: {
-    backgroundColor: "rgba(255,255,255,0.15)",
+    backgroundColor: getCardBackground(0.15),
     padding: 12,
     borderRadius: 25,
     shadowColor: "#000",
@@ -892,11 +871,11 @@ const styles = StyleSheet.create({
     shadowRadius: 4,
   },
   captureButton: {
-    backgroundColor: "rgba(255,255,255,0.2)",
+    backgroundColor: getCardBackground(0.2),
     padding: 18,
     borderRadius: 35,
     borderWidth: 3,
-    borderColor: "white",
+    borderColor: THEME.textColor,
     shadowColor: "#000",
     shadowOffset: { width: 0, height: 4 },
     shadowOpacity: 0.3,
@@ -905,7 +884,7 @@ const styles = StyleSheet.create({
   },
   processingButton: {
     backgroundColor: "rgba(0,0,0,0.6)",
-    borderColor: "rgba(255,255,255,0.5)",
+    borderColor: getBorderColor(0.5),
   },
   previewContainer: {
     flex: 1,
@@ -927,13 +906,13 @@ const styles = StyleSheet.create({
   qualityIndicator: {
     flexDirection: "row",
     alignItems: "center",
-    backgroundColor: "rgba(255,255,255,0.15)",
+    backgroundColor: getCardBackground(0.4),
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 12,
     marginBottom: 8,
     gap: 5,
-    borderWidth: 1,
+    borderWidth:1,
   },
   qualityText: {
     fontSize: 12,
@@ -972,7 +951,7 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   successText: {
-    color: "#4CAF50",
+    color: THEME.textColor,
     fontSize: 12,
     fontWeight: "600",
   },
@@ -996,21 +975,21 @@ const styles = StyleSheet.create({
     elevation: 3,
   },
   retakeButton: {
-    backgroundColor: "rgba(255,255,255,0.2)",
+    backgroundColor: getCardBackground(0.2),
     borderWidth: 1,
-    borderColor: "rgba(255,255,255,0.5)",
+    borderColor: getBorderColor(0.5),
   },
   registerButton: {
     backgroundColor: "rgba(76, 175, 80, 0.9)",
   },
   buttonText: {
-    color: "white",
+    color: THEME.textColor,
     fontSize: 12,
     fontWeight: "bold",
   },
   studentInfoCard: {
     flexDirection: "row",
-    backgroundColor: "rgba(255,255,255,0.15)",
+    backgroundColor: getCardBackground(0.15),
     borderRadius: 15,
     padding: 12,
     marginHorizontal: 20,
@@ -1020,11 +999,11 @@ const styles = StyleSheet.create({
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.2,
     shadowRadius: 4,
-    borderColor: "rgb(56, 81, 203)",
+    borderColor: getBorderColor(0.2),
     borderWidth: 1,
   },
   studentAvatar: {
-    backgroundColor: "rgba(255,255,255,0.2)",
+    backgroundColor: getCardBackground(0.2),
     width: 50,
     height: 50,
     borderRadius: 25,
@@ -1036,13 +1015,13 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   studentName: {
-    color: "white",
+    color: THEME.textColor,
     fontSize: 16,
     fontWeight: "bold",
     marginBottom: 2,
   },
   studentMeta: {
-    color: "rgba(255,255,255,0.8)",
+    color: THEME.textSecondary,
     fontSize: 12,
     lineHeight: 16,
   },
@@ -1059,7 +1038,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   processingText: {
-    color: "white",
+    color: THEME.textColor,
     fontSize: 12,
     fontWeight: "600",
   },
