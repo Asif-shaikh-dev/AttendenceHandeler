@@ -15,9 +15,9 @@ exports.registerStudent = async (req, res) => {
     deviceId, deviceInfo
   } = req.body;
   try {
-    if (!deviceId || !deviceInfo) {
-      return res.status(400).json({ message: "Device information required" });
-    }
+    // if (!deviceId || !deviceInfo) {
+    //   return res.status(400).json({ message: "Device information required" });
+    // }
     
     const template = await TeacherStudentTemplate.findOne({ year, division, department });
     
@@ -44,22 +44,22 @@ exports.registerStudent = async (req, res) => {
       return res.status(400).json({ message: `${reason} already registered` });
     }
 
-    const deviceExists = await AttendStudent.findOne({ deviceId });
-    if (deviceExists) {
-      return res.status(400).json({ 
-        message: "This device is already registered with another student account",
-        deviceInfo: deviceExists.deviceInfo.deviceName || "Unknown Device"
-      });
-    }
+    // const deviceExists = await AttendStudent.findOne({ deviceId });
+    // if (deviceExists) {
+    //   return res.status(400).json({ 
+    //     message: "This device is already registered with another student account",
+    //     deviceInfo: deviceExists.deviceInfo.deviceName || "Unknown Device"
+    //   });
+    // }
 
     const hashed = await bcrypt.hash(password, 10);
     const student = new AttendStudent({ 
-      name, email, password: hashed, department, division, year, rollNo,
-      deviceId,
-      deviceInfo: {
-        ...deviceInfo,
-        registeredAt: new Date()
-      }
+      name, email, password: hashed, department, division, year, rollNo
+      // deviceId,
+      // deviceInfo: {
+      //   ...deviceInfo,
+      //   registeredAt: new Date()
+      // }
     });
     await student.save();
 
@@ -81,29 +81,29 @@ exports.loginStudent = async (req, res) => {
     const match = await bcrypt.compare(password, student.password);
     if (!match) return res.status(401).json({ message: "Invalid password" });
 
-    if (!deviceId) {
-      return res.status(400).json({ message: "Device ID required" });
-    }
+    // if (!deviceId) {
+    //   return res.status(400).json({ message: "Device ID required" });
+    // }
 
-    if (student.deviceId !== deviceId) {
-      console.error(`🚨 SECURITY ALERT: Student ${student.email} tried to login from unauthorized device`);
-      console.error(`Registered Device: ${student.deviceId}`);
-      console.error(`Login Attempt Device: ${deviceId}`);
+    // if (student.deviceId !== deviceId) {
+    //   console.error(`🚨 SECURITY ALERT: Student ${student.email} tried to login from unauthorized device`);
+    //   console.error(`Registered Device: ${student.deviceId}`);
+    //   console.error(`Login Attempt Device: ${deviceId}`);
       
-      return res.status(403).json({ 
-        message: "Unauthorized device. Please use your registered device.",
-        registeredDevice: student.deviceInfo?.deviceName || "Unknown"
-      });
-    }
+    //   return res.status(403).json({ 
+    //     message: "Unauthorized device. Please use your registered device.",
+    //     registeredDevice: student.deviceInfo?.deviceName || "Unknown"
+    //   });
+    // }
     
-    if (deviceInfo) {
-      student.deviceInfo = {
-        ...student.deviceInfo,
-        ...deviceInfo,
-        lastLoginAt: new Date()
-      };
-      await student.save();
-    }
+    // if (deviceInfo) {
+    //   student.deviceInfo = {
+    //     ...student.deviceInfo,
+    //     ...deviceInfo,
+    //     lastLoginAt: new Date()
+    //   };
+    //   await student.save();
+    // }
 
     const token = jwt.sign({ id: student._id }, JWT_SECRET, { expiresIn: "1d" });
     res.json({ 

@@ -87,16 +87,16 @@ async function deleteTestSessions() {
  * 🔁 COMMENT / UNCOMMENT
  */
 
-generateSessions({
-  teacherId: TEST_TEACHER_ID,
-  division: "A",
-  subject: "DBMS",
-  year: "SY",
-  startDate: START_DATE,
-  totalSessions: COUNT
-});
+// generateSessions({
+//   teacherId: TEST_TEACHER_ID,
+//   division: "A",
+//   subject: "DBMS",
+//   year: "SY",
+//   startDate: START_DATE,
+//   totalSessions: COUNT
+// });
 
-// deleteTestSessions();  // DELETE TEST DATA
+deleteTestSessions();  // DELETE TEST DATA
 
 // app.use("/api/attendance", require("./routes/attendanceRoutes"));
 
