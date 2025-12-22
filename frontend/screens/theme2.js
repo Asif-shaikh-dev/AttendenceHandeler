@@ -60,7 +60,7 @@ export const THEMES = {
   };
   
   // Set your active theme here - just change this one line!
-  export const THEME = THEMES.blue;
+  export const THEME = THEMES.sunset;
   
   // Helper function to get icon color based on theme
   export const getIconColor = (opacity = 1) => {

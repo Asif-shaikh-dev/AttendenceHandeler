@@ -39,6 +39,10 @@ export default function QRScannerScreen() {
   const [validatingSession, setValidatingSession] = useState(true);
   const cameraRef = useRef(null);
   const navigation = useNavigation();
+  const [retryCount, setRetryCount] = useState(0);
+  const [fetchError, setFetchError] = useState(null);
+  const MAX_RETRIES = 3;
+  const RETRY_DELAY = 2000; // 2 seconds between retries
   
   const { division, department, sessionId, teacherName, subject } = route.params || {};
 
@@ -47,12 +51,16 @@ export default function QRScannerScreen() {
       Toast.show({
         type: 'error',
         text1: 'Invalid Session',
-        text2: 'Missing session information. Please select a class again.'
+        text2: 'Missing session information. Please select a class again.',
+        visibilityTime: 3000
       });
-      navigation.replace('SelectClass');
+      
+      setTimeout(() => {
+        navigation.replace('SelectClass');
+      }, 2000);
       return;
     }
-
+  
     const checkBlocked = async () => {
       const blockedUntil = await AsyncStorage.getItem('blockedUntil');
       if (blockedUntil && Date.now() < parseInt(blockedUntil)) {
@@ -65,7 +73,7 @@ export default function QRScannerScreen() {
         setBlocked(false);
       }
     };
-
+  
     const loadStudent = async () => {
       const id = await AsyncStorage.getItem('studentId');
       if (!id) {
@@ -77,80 +85,164 @@ export default function QRScannerScreen() {
         setStudent(res.data);
         await checkFaceRegistrationStatus(id);
       } catch (error) {
+        console.error('Error loading student:', error);
         Toast.show({
           type: 'error',
-          text1: 'Error loading student data'
+          text1: 'Error loading student data',
+          visibilityTime: 3000
         });
-        navigation.replace('Auth');
+        
+        setTimeout(() => {
+          navigation.replace('Auth');
+        }, 2000);
+
+        const fetchSessionData = async (attemptNumber = 1) => {
+          try {
+            setValidatingSession(true);
+            setFetchError(null);
+            
+            console.log(`📡 Attempt ${attemptNumber}/${MAX_RETRIES}: Fetching session data for:`, sessionId);
+            
+            // Add timeout to the request (10 seconds)
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 10000);
+            
+            const response = await axios.get(`/teachers/session/${sessionId}`, {
+              signal: controller.signal
+            });
+            
+            clearTimeout(timeoutId);
+            
+            if (!response.data) {
+              throw new Error('Empty response from server');
+            }
+        
+            console.log('✅ Session data loaded successfully:', response.data);
+            
+            // Validate required fields
+            if (!response.data.subject || !response.data.teacherId) {
+              throw new Error('Session data is incomplete (missing subject or teacherId)');
+            }
+        
+            setSessionData(response.data);
+            
+            // Validate session is still active
+            console.log('🔍 Validating session status...');
+            
+            const validationController = new AbortController();
+            const validationTimeoutId = setTimeout(() => validationController.abort(), 10000);
+            
+            const validationRes = await axios.get(`/teachers/validate-session-again/${sessionId}`, {
+              signal: validationController.signal
+            });
+            
+            clearTimeout(validationTimeoutId);
+            
+            if (!validationRes.data.presentyActive) {
+              Toast.show({ 
+                type: 'error', 
+                text1: 'Session Expired',
+                text2: 'This session is no longer active',
+                visibilityTime: 4000
+              });
+              
+              // Wait a bit before redirecting
+              setTimeout(() => {
+                navigation.replace('SelectClass');
+              }, 2000);
+              return;
+            }
+        
+            console.log('✅ Session validation successful');
+            setRetryCount(0); // Reset retry count on success
+            
+          } catch (error) {
+            console.error(`❌ Attempt ${attemptNumber} failed:`, error.message);
+            
+            // Handle abort/timeout errors
+            if (error.name === 'AbortError') {
+              setFetchError('Request timed out');
+            } else if (error.response) {
+              // Server responded with error
+              setFetchError(`Server error: ${error.response.status}`);
+            } else if (error.request) {
+              // Request made but no response
+              setFetchError('No response from server');
+            } else {
+              setFetchError(error.message);
+            }
+            
+            // Retry logic
+            if (attemptNumber < MAX_RETRIES) {
+              console.log(`⏳ Retrying in ${RETRY_DELAY/1000} seconds... (${attemptNumber}/${MAX_RETRIES})`);
+              
+              Toast.show({
+                type: 'info',
+                text1: 'Connection Issue',
+                text2: `Retrying... (${attemptNumber}/${MAX_RETRIES})`,
+                visibilityTime: 2000
+              });
+              
+              setRetryCount(attemptNumber);
+              
+              // Wait before retrying
+              await new Promise(resolve => setTimeout(resolve, RETRY_DELAY));
+              
+              // Recursive retry
+              return fetchSessionData(attemptNumber + 1);
+              
+            } else {
+              // All retries exhausted
+              console.error('❌ All retry attempts failed');
+              
+              Toast.show({
+                type: 'error',
+                text1: 'Connection Failed',
+                text2: `Unable to load session after ${MAX_RETRIES} attempts. Please check your connection.`,
+                visibilityTime: 5000
+              });
+              
+              // Give user more time to see the error before redirecting
+              setTimeout(() => {
+                navigation.replace('SelectClass');
+              }, 3000);
+            }
+            
+          } finally {
+            setValidatingSession(false);
+          }
+        };
       }
     };
-
-    const fetchSessionData = async () => {
-      try {
-        setValidatingSession(true);
-        // console.log('Fetching session data for:', sessionId);
-        
-        const response = await axios.get(`/teachers/session/${sessionId}`);
-        
-        if (!response.data.success) {
-          throw new Error('Session not found');
-        }
-
-        setSessionData(response.data);
-        // console.log('Session data loaded:', response.data);
-        
-        // Validate session is still active
-        const validationRes = await axios.get(`/teachers/validate-session-again/${sessionId}`);
-        if (!validationRes.data.presentyActive) {
-          Toast.show({ 
-            type: 'error', 
-            text1: 'Session Expired',
-            text2: 'This session is no longer active'
-          });
-          navigation.replace('SelectClass');
-          return;
-        }
-
-      } catch (error) {
-        console.log('Error fetching session:', error);
-        Toast.show({
-          type: 'error',
-          text1: 'Session Error',
-          text2: 'Unable to load session data. Please try again.'
-        });
-        navigation.replace('SelectClass');
-        return;
-      } finally {
-        setValidatingSession(false);
-      }
-    };
-
+  
     const setupPermissions = async () => {
       await requestPermission();
-
+  
       const { status } = await Location.requestForegroundPermissionsAsync();
       setLocationPermission(status === 'granted');
-
+  
       if (status === 'granted') {
         await getCurrentLocation();
       } else {
         setLoadingLocation(false);
         Toast.show({
           type: 'error',
-          text1: 'Location permission required for attendance marking'
+          text1: 'Location permission required for attendance marking',
+          visibilityTime: 3000
         });
       }
     };
-
+  
+    // Run all initialization tasks
     checkBlocked();
     loadStudent();
-    fetchSessionData();
+    fetchSessionData(); // This will now auto-retry
     setupPermissions();
-
+  
     const timer = setTimeout(() => {
       setCameraReady(true);
     }, 500);
-
+  
     return () => {
       clearTimeout(timer);
     };
@@ -263,7 +355,7 @@ export default function QRScannerScreen() {
     try {
       const studentId = await AsyncStorage.getItem('studentId');
       const deviceId = await AsyncStorage.getItem('deviceId');
-
+  
       if (!studentId || !location || !sessionData) {
         Toast.show({
           type: 'error',
@@ -272,19 +364,29 @@ export default function QRScannerScreen() {
         });
         return;
       }
-
+  
+      // ✅ Validate sessionData has required fields
+      if (!sessionData.subject || !sessionData.teacherId) {
+        Toast.show({
+          type: 'error',
+          text1: 'Invalid Session',
+          text2: 'Session is missing required data'
+        });
+        return;
+      }
+  
       Toast.show({
         type: 'info',
         text1: 'Verifying Face...',
         text2: 'Please wait while we verify your identity'
       });
-
+  
       // Server-side validation with location verification
       const validationData = await validateSessionWithLocation(
         sessionId, 
         location.coords
       );
-
+  
       if (!validationData.success) {
         Toast.show({
           type: 'error',
@@ -293,15 +395,14 @@ export default function QRScannerScreen() {
         });
         return;
       }
-
+  
       // Continue with face verification
       const response = await axiosPy.post('/face/verify-attendance', {
         imageData: base64Image,
         studentId: studentId,
       });
-
+  
       if (response.data.success) {
-        // console.log('Face verification successful broo:', response.data);
         if (response.data.student.studentId !== studentId) {
           Toast.show({
             type: 'error',
@@ -311,14 +412,28 @@ export default function QRScannerScreen() {
           restartCamera();
           return;
         }
-
+  
+        // ✅ FIXED: Map sessionData._id to sessionId and include all fields
+        console.log('📤 Sending face attendance data:', {
+          studentId: studentId,
+          sessionData: {
+            sessionId: sessionData._id || sessionId,  // ✅ Use _id from sessionData
+            division: division || sessionData.division,
+            year: student.year,
+            subject: sessionData.subject,             // ✅ From sessionData
+            teacherId: sessionData.teacherId          // ✅ From sessionData
+          }
+        });
+  
         await axios.post('/students/face-attendance', {
           studentId: studentId,
           deviceId: deviceId,
           sessionData: {
-            sessionId: sessionId,
-            division: division,
+            sessionId: sessionData._id || sessionId,  // ✅ Use _id from sessionData
+            division: division || sessionData.division,
             year: student.year,
+            subject: sessionData.subject,             // ✅ Now included
+            teacherId: sessionData.teacherId          // ✅ Now included
           },
           studentLocation: {
             latitude: location.coords.latitude,
@@ -326,33 +441,29 @@ export default function QRScannerScreen() {
             timestamp: Date.now()
           }
         });
-
+  
+        console.log('✅ Face attendance marked successfully');
+  
         Toast.show({
           type: 'success',
           text1: 'Attendance Marked Successfully!',
-          text2: `Verified: ${response.data.student.name}`,
+          text2: `Verified: ${response.data.student.name} | Subject: ${sessionData.subject}`,
           visibilityTime: 4000
         });
-
-        // const blockUntil = Date.now() + 30 * 60 * 1000;
-        // await AsyncStorage.setItem('blockedUntil', blockUntil.toString());
-
-        // await AsyncStorage.removeItem('token');
-        // await AsyncStorage.removeItem('studentId');
-
+  
         setTimeout(() => {
-          navigation.replace('Auth');
+          navigation.replace('SelectClass');
         }, 2000);
-
+  
       } else {
         let errorTitle = 'Face Verification Failed';
         let errorMessage = response.data.message || 'Your face does not match the registered face';
-
+  
         if (response.data.distance && response.data.threshold) {
           const confidencePercent = ((1 - response.data.distance) * 100).toFixed(1);
           errorMessage += `\n\nVerification Score: ${confidencePercent}%\nRequired: 60%+`;
         }
-
+  
         Alert.alert(
           errorTitle,
           errorMessage + '\n\nTips:\n• Ensure good lighting\n• Face the camera directly\n• Remove glasses if possible\n• Keep face centered',
@@ -362,14 +473,16 @@ export default function QRScannerScreen() {
         );
       }
     } catch (error) {
-      console.log('Face verification error:', error);
+      console.error('❌ Face verification error:', error);
+      console.error('Error response:', error.response?.data);
+      
       let errorTitle = 'Verification Failed';
       let errorMessage = 'Unable to verify your face. Please try again.';
-
+  
       if (error.response && error.response.data) {
         errorMessage = error.response.data.message || errorMessage;
       }
-
+  
       Alert.alert(
         errorTitle,
         errorMessage,
@@ -428,112 +541,155 @@ export default function QRScannerScreen() {
     }
   };
 
-  const handleBarcodeScanned = async ({ data }) => {
-    if (scanned || blocked || facing === 'front') return;
+  
+// Add this near the top where you handle QR scanning
+// ✅ COMPLETE FIXED VERSION - QR Scanner with correct field mapping
 
+const handleBarcodeScanned = async ({ data }) => {
+  if (scanned || blocked || facing === 'front') return;
+
+  try {
+    if (!data || typeof data !== 'string' || !data.startsWith('{')) {
+      Toast.show({ type: 'error', text1: 'Invalid QR format' });
+      return;
+    }
+
+    setScanned(true);
+
+    let qr;
     try {
-      if (!data || typeof data !== 'string' || !data.startsWith('{')) {
-        Toast.show({ type: 'error', text1: 'Invalid QR format' });
-        return;
-      }
-
-      setScanned(true);
-
-      let qr;
-      try {
-        qr = JSON.parse(data);
-        console.log('Scanned QR data:', qr);
-      } catch (err) {
-        Toast.show({ type: 'error', text1: 'QR data corrupted' });
-        setScanned(false);
-        return;
-      }
-
-      if (!student || !location) {
-        Toast.show({ 
-          type: 'error', 
-          text1: loadingLocation ? 'Loading location...' : 'Student data not loaded' 
-        });
-        setScanned(false);
-        return;
-      }
-
-      // Validate QR data matches expected session
-      if (qr.sessionId !== sessionId) {
-        Toast.show({ 
-          type: 'error', 
-          text1: 'Invalid QR Code',
-          text2: 'This QR code is for a different session'
-        });
-        setScanned(false);
-        return;
-      }
-
-      if (student.year !== qr.year || student.division !== qr.division) {
-        Toast.show({ 
-          type: 'error', 
-          text1: 'Student verification failed',
-          text2: 'Year or division mismatch'
-        });
-        setTimeout(() => setScanned(false), 3000);
-        return;
-      }
-
-      // Server-side validation with location
-      const validationResult = await validateSessionWithLocation(sessionId, location.coords);
-      if (!validationResult.success) {
-        Toast.show({
-          type: 'error',
-          text1: 'Validation Failed',
-          text2: validationResult.message
-        });
-        setScanned(false);
-        return;
-      }
-
-      // Check cooldown
-      const blockedUntil = await AsyncStorage.getItem('blockedUntil');
-      if (blockedUntil && Date.now() < parseInt(blockedUntil)) {
-        const mins = Math.ceil((parseInt(blockedUntil) - Date.now()) / 60000);
-        Toast.show({ type: 'error', text1: `Wait ${mins} min(s) before next scan` });
-        return;
-      }
-
-      // Mark attendance
-      const res = await axios.post('/students/scan', {
-        studentId: student._id,
-        qrData: {
-          sessionId: qr.sessionId,
-          division: qr.division,
-          date: qr.date,
-          year: qr.year,
-        },
-        studentLocation: {
-          latitude: location.coords.latitude,
-          longitude: location.coords.longitude,
-          timestamp: Date.now()
-        },
-        deviceId: await AsyncStorage.getItem('deviceId')
+      qr = JSON.parse(data);
+      console.log('✅ Scanned QR data:', qr);
+      console.log('QR Fields:', {
+        sessionId: qr._id,
+        subject: qr.subject,
+        teacherId: qr.teacherId,
+        division: qr.division,
+        year: qr.year
       });
-
-      Toast.show({ type: 'success', text1: 'Attendance marked successfully' });
-
-      // const blockUntil = Date.now() + 30 * 60 * 1000;
-      // await AsyncStorage.setItem('blockedUntil', blockUntil.toString());
-
-      // await AsyncStorage.removeItem('token');
-      // await AsyncStorage.removeItem('studentId');
-      // navigation.replace('Auth');
-
     } catch (err) {
-      console.log('Scan error:', err);
+      Toast.show({ type: 'error', text1: 'QR data corrupted' });
+      setScanned(false);
+      return;
+    }
+
+    // ✅ Validate QR has all required fields
+    if (!qr._id || !qr.subject || !qr.teacherId || !qr.division || !qr.year) {
       Toast.show({ 
         type: 'error', 
-        text1: err.response?.data?.message || 'Scan failed. Please try again.' 
+        text1: 'Invalid QR Code',
+        text2: 'QR code is missing required data'
       });
       setScanned(false);
+      return;
     }
-  };
+
+    if (!student || !location) {
+      Toast.show({ 
+        type: 'error', 
+        text1: loadingLocation ? 'Loading location...' : 'Student data not loaded' 
+      });
+      setScanned(false);
+      return;
+    }
+
+    // ✅ FIXED: Use qr._id instead of qr.sessionId
+    if (qr._id !== sessionId) {
+      Toast.show({ 
+        type: 'error', 
+        text1: 'Invalid QR Code',
+        text2: 'This QR code is for a different session'
+      });
+      setScanned(false);
+      return;
+    }
+
+    if (student.year !== qr.year || student.division !== qr.division) {
+      Toast.show({ 
+        type: 'error', 
+        text1: 'Student verification failed',
+        text2: 'Year or division mismatch'
+      });
+      setTimeout(() => setScanned(false), 3000);
+      return;
+    }
+
+    // Server-side validation with location
+    const validationResult = await validateSessionWithLocation(sessionId, location.coords);
+    if (!validationResult.success) {
+      Toast.show({
+        type: 'error',
+        text1: 'Validation Failed',
+        text2: validationResult.message
+      });
+      setScanned(false);
+      return;
+    }
+
+    // Check cooldown
+    const blockedUntil = await AsyncStorage.getItem('blockedUntil');
+    if (blockedUntil && Date.now() < parseInt(blockedUntil)) {
+      const mins = Math.ceil((parseInt(blockedUntil) - Date.now()) / 60000);
+      Toast.show({ type: 'error', text1: `Wait ${mins} min(s) before next scan` });
+      setScanned(false);
+      return;
+    }
+
+    // ✅ FIXED: Correctly map QR fields to backend expectations
+    console.log('📤 Sending attendance data:', {
+      studentId: student._id,
+      qrData: {
+        sessionId: qr._id,        // ✅ Map _id to sessionId
+        division: qr.division,
+        year: qr.year,
+        subject: qr.subject,      // ✅ From QR
+        teacherId: qr.teacherId   // ✅ From QR
+      }
+    });
+
+    const res = await axios.post('/students/scan', {
+      studentId: student._id,
+      qrData: {
+        sessionId: qr._id,        // ✅ Map _id to sessionId
+        division: qr.division,
+        year: qr.year,
+        subject: qr.subject,      // ✅ Now included
+        teacherId: qr.teacherId   // ✅ Now included
+      },
+      studentLocation: {
+        latitude: location.coords.latitude,
+        longitude: location.coords.longitude,
+        timestamp: Date.now()
+      },
+      deviceId: await AsyncStorage.getItem('deviceId')
+    });
+
+    console.log('✅ Attendance marked successfully:', res.data);
+
+    Toast.show({ 
+      type: 'success', 
+      text1: 'Attendance Marked!',
+      text2: `Subject: ${qr.subject}`,
+      visibilityTime: 3000
+    });
+
+    setTimeout(() => {
+      navigation.replace('SelectClass');
+    }, 2000);
+
+  } catch (err) {
+    console.error('❌ Scan error:', err);
+    console.error('Error response:', err.response?.data);
+    
+    Toast.show({ 
+      type: 'error', 
+      text1: err.response?.data?.message || 'Scan failed',
+      text2: 'Please try again'
+    });
+    setScanned(false);
+  }
+};
+
 
   if (!permission) {
     return <ActivityIndicator size="large" style={{ marginTop: 50 }} />;
@@ -581,7 +737,19 @@ export default function QRScannerScreen() {
       <LinearGradient colors={THEME.gradientColors} style={styles.container}>
         <SafeAreaView style={styles.center}>
           <ActivityIndicator size="large" color="white" />
-          <Text style={styles.loadingText}>Validating session...</Text>
+          <Text style={styles.loadingText}>
+            {retryCount > 0 
+              ? `Retrying connection... (${retryCount}/${MAX_RETRIES})` 
+              : 'Validating session...'}
+          </Text>
+          {fetchError && (
+            <Text style={[styles.loadingText, { fontSize: 12, marginTop: 8, opacity: 0.7 }]}>
+              Error: {fetchError}
+            </Text>
+          )}
+          <Text style={[styles.loadingText, { fontSize: 12, marginTop: 16, opacity: 0.6 }]}>
+            Please wait, this may take a moment...
+          </Text>
         </SafeAreaView>
       </LinearGradient>
     );
