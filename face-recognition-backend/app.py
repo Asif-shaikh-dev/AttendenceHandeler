@@ -40,8 +40,8 @@ load_dotenv()
 
 
 spoof_detector = YOLOSpoofDetector(
-    model_path='models/best10000Train.pt',
-    confidence_threshold=0.8
+    model_path='models/best12kTrain.pt',
+    confidence_threshold=0.7
 )
 
 
@@ -597,7 +597,7 @@ def register_face():
     try:
         print("1. Reading request JSON...")
         data = request.json
-        print("Raw request data:", data)
+        # print("Raw request data:", data)
 
         student_id = data.get('studentId')
         image_data = data.get('imageData')
