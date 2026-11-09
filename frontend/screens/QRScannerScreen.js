@@ -16,7 +16,7 @@ import { Ionicons } from '@expo/vector-icons';
 const { width: screenWidth, height: screenHeight } = Dimensions.get('window');
 import { useRoute } from '@react-navigation/native';
 // import { THEME } from './theme2';
-import { THEME, getIconColor, getBorderColor, getCardBackground } from './theme2';
+import { THEME, getIconColor, getBorderColor, getCardBackground } from '../theme/theme2';
 
 export default function QRScannerScreen() {
   const route = useRoute();

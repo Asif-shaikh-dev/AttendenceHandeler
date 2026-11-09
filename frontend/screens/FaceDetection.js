@@ -1,403 +1,49 @@
-import React, { useState, useEffect, useRef } from "react";
-import * as ImageManipulator from "expo-image-manipulator";
-import { useNavigation } from "@react-navigation/native";
+import React from "react";
 import {
   View,
   Text,
   StyleSheet,
-  TouchableOpacity,
-  Alert,
-  ActivityIndicator,
   SafeAreaView,
-  Image,
-  Animated,
-  Dimensions,
+  ActivityIndicator,
   Platform,
   KeyboardAvoidingView,
 } from "react-native";
-import { CameraView, useCameraPermissions } from "expo-camera";
+import { useNavigation } from "@react-navigation/native";
+import { useCameraPermissions } from "expo-camera";
 import { LinearGradient } from "expo-linear-gradient";
-import { Ionicons } from "@expo/vector-icons";
-import AsyncStorage from "@react-native-async-storage/async-storage";
-import axios from "../config/api";
-import axiosPy from "../config/pyapi";
-import Toast from "react-native-toast-message";
-import { THEME, getIconColor, getCardBackground, getBorderColor } from "./theme2";
 
-const { width: screenWidth, height: screenHeight } = Dimensions.get("window");
+import { THEME, getIconColor } from "../theme/theme2";
+
+import { usePulseAnimation, useFadeIn } from "../hooks/useAnimations";
+import useCameraControls from "../hooks/useCameraControls";
+import useStudentRegistration from "../hooks/useStudentRegistration";
+import useFaceRegistration from "../hooks/useFaceRegistration";
+
+import PermissionRequest from "../components/face/PermissionRequest";
+import StatusBadge from "../components/face/StatusBadge";
+import CameraPreview from "../components/face/CameraPreview";
+import CameraControls from "../components/face/CameraControls";
+import CapturedPreview from "../components/face/CapturedPreview";
 
 export default function EnhancedSecureFaceRegistrationScreen() {
-  const [permission, requestPermission] = useCameraPermissions();
-  const [facing, setFacing] = useState("front");
-  const [isProcessing, setIsProcessing] = useState(false);
-  const [capturedImage, setCapturedImage] = useState(null);
-  const [student, setStudent] = useState(null);
-  const [hasFaceRegistered, setHasFaceRegistered] = useState(false);
-  const [checkingRegistration, setCheckingRegistration] = useState(false);
-  const [validationResult, setValidationResult] = useState(null);
-  const [duplicateCheckResult, setDuplicateCheckResult] = useState(null);
-  const [processingStep, setProcessingStep] = useState("");
-  const [qualityScore, setQualityScore] = useState(null);
-  const [cameraReady, setCameraReady] = useState(false);
-  const [cameraKey, setCameraKey] = useState(0);
   const navigation = useNavigation();
-  const cameraRef = useRef(null);
-  const pulseAnimation = useRef(new Animated.Value(1)).current;
-  const fadeAnimation = useRef(new Animated.Value(0)).current;
+  const [permission, requestPermission] = useCameraPermissions();
 
-  useEffect(() => {
-    loadStudentData();
-    startPulseAnimation();
+  const pulseAnimation = usePulseAnimation();
+  const { fadeAnimation, fadeIn } = useFadeIn();
+  const camera = useCameraControls();
+  const { student, hasFaceRegistered, setHasFaceRegistered, checkingRegistration } =
+    useStudentRegistration();
 
-    const timer = setTimeout(() => {
-      setCameraReady(true);
-    }, 500);
-
-    return () => clearTimeout(timer);
-  }, []);
-
-  const startPulseAnimation = () => {
-    Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulseAnimation, {
-          toValue: 1.1,
-          duration: 1000,
-          useNativeDriver: true,
-        }),
-        Animated.timing(pulseAnimation, {
-          toValue: 1,
-          duration: 1000,
-          useNativeDriver: true,
-        }),
-      ])
-    ).start();
-  };
-
-  const fadeIn = () => {
-    Animated.timing(fadeAnimation, {
-      toValue: 1,
-      duration: 500,
-      useNativeDriver: true,
-    }).start();
-  };
-
-  const loadStudentData = async () => {
-    try {
-      const studentId = await AsyncStorage.getItem("studentId");
-      if (studentId) {
-        const response = await axios.get(`/students/${studentId}`);
-        setStudent(response.data);
-        await checkExistingRegistration(studentId);
-      }
-    } catch (error) {
-      console.log("Error loading student:", error);
-      Toast.show({
-        type: "error",
-        text1: "Error loading student data",
-        text2: "Please try again",
-      });
-    }
-  };
-
-  const checkExistingRegistration = async (studentId) => {
-    try {
-      setCheckingRegistration(true);
-      const response = await axiosPy.get(
-        `/face/check-registration/${studentId}`
-      );
-      setHasFaceRegistered(response.data.hasRegistration);
-
-      if (response.data.hasRegistration) {
-        Toast.show({
-          type: "info",
-          text1: "Face Already Registered",
-          text2: "You can update your face registration if needed",
-        });
-      }
-    } catch (error) {
-      console.log("Error checking face registration:", error);
-      Toast.show({
-        type: "error",
-        text1: "Registration Check Failed",
-        text2: "Please try again",
-      });
-      setHasFaceRegistered(false);
-    } finally {
-      setCheckingRegistration(false);
-    }
-  };
-
-  const preValidateFace = async (base64Image) => {
-    try {
-      setProcessingStep("Validating image quality...");
-
-      const response = await axiosPy.post("/face/validate", {
-        imageData: base64Image,
-      });
-
-      if (response.data.success) {
-        setValidationResult(response.data);
-        console.log("Validation response:", response.data);
-
-        setQualityScore(response.data.quality_score || 0);
-
-        return response.data.ready;
-      } else {
-        Alert.alert(
-          "Image Quality Issue",
-          `${response.data.message}\n\nSuggestions:\n${response.data.suggestions?.join("\n• ") || "Please try again"}`,
-          [{ text: "OK", onPress: () => restartCamera() }]
-        );
-        return false;
-      }
-    } catch (error) {
-      console.log("Validation error:", error);
-      console.log("Error response:", error.response?.data);
-
-      Toast.show({
-        type: "error",
-        text1: "Validation Failed",
-        text2: error.response?.data?.message || "Please try again",
-      });
-      restartCamera();
-      return false;
-    }
-  };
-
-  const checkForDuplicates = async (base64Image) => {
-    try {
-      setProcessingStep("Checking for duplicate faces...");
-      const studentId = await AsyncStorage.getItem("studentId");
-      const response = await axiosPy.post("/face/check-duplicate", {
-        imageData: base64Image,
-        excludeStudentId: studentId,
-        threshold: 0.45,
-      });
-
-      if (response.data.success) {
-        setDuplicateCheckResult(response.data);
-
-        if (response.data.is_duplicate) {
-          const duplicate = response.data.duplicate;
-          Alert.alert(
-            "Duplicate Face Detected",
-            `This face is already registered by:\n\n` +
-              `Name: ${duplicate.name}\n` +
-              `Roll No: ${duplicate.rollNo}\n` +
-              `Similarity: ${(duplicate.similarity * 100).toFixed(1)}%\n\n` +
-              `Each face can only be registered once for security reasons.`,
-            [
-              {
-                text: "OK",
-                onPress: () => restartCamera(),
-              },
-            ]
-          );
-          return false;
-        } else {
-          Toast.show({
-            type: "success",
-            text1: "No Duplicate Found",
-            text2: "Face is unique and ready for registration",
-          });
-          return true;
-        }
-      }
-      return false;
-    } catch (error) {
-      console.log("Duplicate check error:", error);
-      Toast.show({
-        type: "error",
-        text1: "Duplicate Check Failed",
-        text2: "Please try again",
-      });
-      restartCamera();
-      return false;
-    }
-  };
-
-  const restartCamera = () => {
-    setCapturedImage(null);
-    setValidationResult(null);
-    setDuplicateCheckResult(null);
-    setQualityScore(null);
-    setProcessingStep("");
-    setIsProcessing(false);
-
-    setCameraKey((prev) => prev + 1);
-    setCameraReady(false);
-
-    setTimeout(() => {
-      setCameraReady(true);
-    }, 100);
-  };
-
-  const takePicture = async () => {
-    if (!cameraRef.current) return;
-
-    try {
-      setIsProcessing(true);
-      setProcessingStep("Capturing image...");
-
-      const photo = await cameraRef.current.takePictureAsync({
-        quality: 0.8,
-        base64: true,
-        skipProcessing: false,
-        mirror: false,
-        exif: false,
-      });
-
-      let finalPhoto = photo;
-
-      if (facing === "front") {
-        const manipulated = await ImageManipulator.manipulateAsync(
-          photo.uri,
-          [{ flip: ImageManipulator.FlipType.Horizontal }],
-          {
-            compress: 0.8,
-            format: ImageManipulator.SaveFormat.JPEG,
-            base64: true,
-          }
-        );
-        finalPhoto = manipulated;
-      }
-
-      if (!finalPhoto.base64) {
-        throw new Error("Failed to capture image with base64 data");
-      }
-
-      setCapturedImage(finalPhoto);
-      fadeIn();
-
-      let cleanBase64 = finalPhoto.base64;
-      if (cleanBase64.includes(",")) {
-        cleanBase64 = cleanBase64.split(",")[1];
-      }
-
-      const isValidImage = await preValidateFace(cleanBase64);
-      if (!isValidImage) {
-        return;
-      }
-
-      const isDuplicateCheckPassed = await checkForDuplicates(cleanBase64);
-      if (!isDuplicateCheckPassed) {
-        return;
-      }
-
-      setProcessingStep("Ready for registration");
-      Toast.show({
-        type: "success",
-        text1: "Image Verified",
-        text2: "Ready for face registration",
-      });
-    } catch (error) {
-      console.log("Error taking picture:", error);
-      Toast.show({
-        type: "error",
-        text1: "Camera Error",
-        text2: "Failed to capture image",
-      });
-      restartCamera();
-    } finally {
-      setIsProcessing(false);
-      setProcessingStep("");
-    }
-  };
-
-  const registerFaceWithBackend = async () => {
-    try {
-      setIsProcessing(true);
-      setProcessingStep("Registering face...");
-
-      if (!capturedImage || !capturedImage.base64) {
-        throw new Error("No image captured for registration");
-      }
-
-      const studentId = await AsyncStorage.getItem("studentId");
-
-      let cleanBase64 = capturedImage.base64;
-      if (cleanBase64.includes(",")) {
-        cleanBase64 = cleanBase64.split(",")[1];
-      }
-
-      const imageDataWithPrefix = `data:image/jpeg;base64,${cleanBase64}`;
-
-      const response = await axiosPy.post("/face/register", {
-        studentId,
-        imageData: imageDataWithPrefix,
-        studentInfo: {
-          name: student?.name,
-          rollNo: student?.rollNo,
-          division: student?.division,
-          year: student?.year,
-        },
-      });
-
-      if (response.data.success) {
-        setHasFaceRegistered(true);
-
-        Toast.show({
-          type: "success",
-          text1: "Face Registered Successfully!",
-          text2: "You can now use face recognition for attendance",
-          visibilityTime: 4000,
-        });
-
-        setTimeout(() => {
-          restartCamera();
-        }, 3000);
-        navigation.replace("Auth");
-      } else {
-        handleRegistrationError(response.data);
-      }
-    } catch (error) {
-      console.log("Face registration error:", error);
-      Toast.show({
-        type: "error",
-        text1: "Registration Failed",
-        text2: error.response?.data?.message || "Please try again",
-      });
-      handleRegistrationError(
-        error.response?.data || { message: "Network error" }
-      );
-    } finally {
-      setIsProcessing(false);
-      setProcessingStep("");
-    }
-  };
-
-  const handleRegistrationError = (errorData) => {
-    if (errorData.errorCode === "DUPLICATE_FACE") {
-      Alert.alert("Duplicate Face Detected", errorData.message, [
-        { text: "OK", onPress: () => restartCamera() },
-      ]);
-    } else {
-      Toast.show({
-        type: "error",
-        text1: "Registration Failed",
-        text2: errorData.message || "Please try again",
-      });
-      restartCamera();
-    }
-  };
-
-  const toggleCameraFacing = () => {
-    const newFacing = facing === "front" ? "back" : "front";
-    setFacing(newFacing);
-
-    setCameraKey((prev) => prev + 1);
-    setCameraReady(false);
-
-    setTimeout(() => {
-      setCameraReady(true);
-    }, 100);
-  };
-
-  const getQualityColor = (score) => {
-    if (score >= 90) return "#4CAF50";
-    if (score >= 70) return "#FF9800";
-    return "#F44336";
-  };
+  const registration = useFaceRegistration({
+    cameraRef: camera.cameraRef,
+    facing: camera.facing,
+    remountCamera: camera.remountCamera,
+    student,
+    setHasFaceRegistered,
+    fadeIn,
+    onRegistered: () => navigation.replace("Auth"),
+  });
 
   if (!permission) {
     return (
@@ -408,26 +54,7 @@ export default function EnhancedSecureFaceRegistrationScreen() {
   }
 
   if (!permission.granted) {
-    return (
-      <LinearGradient colors={THEME.gradientColors} style={styles.container}>
-        <SafeAreaView style={styles.permissionContainer}>
-          <Ionicons name="camera-outline" size={80} color={getIconColor()} />
-          <Text style={styles.permissionTitle}>Camera Access Required</Text>
-          <Text style={styles.permissionMessage}>
-            We need camera access to register your face for secure attendance
-            verification.
-          </Text>
-          <TouchableOpacity
-            onPress={requestPermission}
-            style={styles.permissionButton}
-          >
-            <Text style={styles.permissionButtonText}>
-              Grant Camera Permission
-            </Text>
-          </TouchableOpacity>
-        </SafeAreaView>
-      </LinearGradient>
-    );
+    return <PermissionRequest onRequest={requestPermission} />;
   }
 
   return (
@@ -447,248 +74,40 @@ export default function EnhancedSecureFaceRegistrationScreen() {
             </Text>
           </View>
 
-          <View style={styles.statusContainer}>
-            {checkingRegistration ? (
-              <View style={[styles.statusIndicator, styles.statusLoading]}>
-                <ActivityIndicator size="small" color={getIconColor()} />
-                <Text style={styles.statusText}>
-                  Checking registration status...
-                </Text>
-              </View>
-            ) : (
-              <View
-                style={[
-                  styles.statusIndicator,
-                  hasFaceRegistered ? styles.statusWarning : styles.statusInfo,
-                ]}
-              >
-                <Ionicons
-                  name={hasFaceRegistered ? "refresh" : "person-add"}
-                  size={16}
-                  color={getIconColor()}
-                />
-                <Text style={styles.statusText}>
-                  {hasFaceRegistered
-                    ? "Face Registered - Can Update"
-                    : "No Face Registered"}
-                </Text>
-              </View>
-            )}
-          </View>
+          <StatusBadge checking={checkingRegistration} hasFaceRegistered={hasFaceRegistered} />
 
-          {capturedImage ? (
-            <Animated.View
-              style={[styles.previewContainer, { opacity: fadeAnimation }]}
-            >
-              <Image
-                source={{ uri: capturedImage.uri }}
-                style={styles.previewImage}
-              />
-
-              {isProcessing && processingStep && (
-                <View style={styles.processingIndicator}>
-                  <ActivityIndicator size="small" color={getIconColor()} />
-                  <Text style={styles.processingText}>{processingStep}</Text>
-                </View>
-              )}
-
-              {!isProcessing && (
-                <>
-                  {qualityScore !== null && qualityScore !== undefined && (
-                    <View
-                      style={[
-                        styles.qualityIndicator,
-                        { borderColor: getBorderColor() },
-                      ]}
-                    >
-                      <Ionicons
-                        name="analytics"
-                        size={16}
-                        color={getQualityColor(qualityScore)}
-                      />
-                      <Text
-                        style={[
-                          styles.qualityText,
-                          { color: getQualityColor(qualityScore) },
-                        ]}
-                      >
-                        Quality Score: {qualityScore}/100
-                      </Text>
-                    </View>
-                  )}
-
-                  {validationResult && !validationResult.ready && (
-                    <View style={styles.warningContainer}>
-                      <Ionicons name="warning" size={20} color="#FF9800" />
-                      <Text style={styles.warningText}>
-                        {validationResult.issues?.join(", ") ||
-                          "Image quality could be improved"}
-                      </Text>
-                    </View>
-                  )}
-
-                  {duplicateCheckResult &&
-                    !duplicateCheckResult.is_duplicate && (
-                      <View style={styles.successIndicator}>
-                        <Ionicons
-                          name="shield-checkmark"
-                          size={20}
-                          color={THEME.textColor}
-                        />
-                        <Text style={styles.successText}>
-                          No duplicate detected ✓
-                        </Text>
-                      </View>
-                    )}
-                </>
-              )}
-
-              {!isProcessing && (
-                <View style={styles.previewButtons}>
-                  <TouchableOpacity
-                    style={[styles.actionButton, styles.retakeButton]}
-                    onPress={restartCamera}
-                  >
-                    <Ionicons name="refresh" size={20} color={getIconColor()} />
-                    <Text style={styles.buttonText}>Retake</Text>
-                  </TouchableOpacity>
-
-                  {validationResult &&
-                    duplicateCheckResult && (
-                      <TouchableOpacity
-                        style={[styles.actionButton, styles.registerButton]}
-                        onPress={registerFaceWithBackend}
-                      >
-                        <Ionicons
-                          name="checkmark-circle"
-                          size={20}
-                          color={getIconColor()}
-                        />
-                        <Text style={styles.buttonText}>
-                          {hasFaceRegistered ? "Update" : "Register"}
-                        </Text>
-                      </TouchableOpacity>
-                    )}
-                </View>
-              )}
-            </Animated.View>
+          {registration.capturedImage ? (
+            <CapturedPreview
+              capturedImage={registration.capturedImage}
+              fadeAnimation={fadeAnimation}
+              isProcessing={registration.isProcessing}
+              processingStep={registration.processingStep}
+              qualityScore={registration.qualityScore}
+              validationResult={registration.validationResult}
+              duplicateCheckResult={registration.duplicateCheckResult}
+              hasFaceRegistered={hasFaceRegistered}
+              onRetake={registration.restartCamera}
+              onRegister={registration.registerFaceWithBackend}
+            />
           ) : (
             <View style={styles.cameraSection}>
-              <View style={styles.cameraContainer}>
-                {cameraReady ? (
-                  <CameraView
-                    key={cameraKey}
-                    ref={cameraRef}
-                    style={styles.camera}
-                    facing={facing}
-                    onCameraReady={() => console.log("Camera ready")}
-                  />
-                ) : (
-                  <View
-                    style={[
-                      styles.camera,
-                      {
-                        backgroundColor: '#000',
-                        justifyContent: 'center',
-                        alignItems: 'center',
-                      },
-                    ]}
-                  >
-                    <ActivityIndicator size="large" color={getIconColor()} />
-                    <Text style={{ color: getIconColor(), marginTop: 10 }}>
-                      Initializing camera...
-                    </Text>
-                  </View>
-                )}
-
-                <View style={styles.overlay}>
-                  <Animated.View
-                    style={[
-                      styles.faceGuide,
-                      { transform: [{ scale: pulseAnimation }] },
-                    ]}
-                  >
-                    <View style={styles.faceFrame} />
-                  </Animated.View>
-
-                  <View style={styles.guideContainer}>
-                    <Text style={styles.guideText}>
-                      {processingStep ||
-                        (isProcessing
-                          ? "Processing..."
-                          : "Position your face in the frame")}
-                    </Text>
-                    <View style={styles.tipsContainer}>
-                      <Text style={styles.tipText}>
-                        • Good lighting required
-                      </Text>
-                      <Text style={styles.tipText}>
-                        • Look directly at camera
-                      </Text>
-                      <Text style={styles.tipText}>
-                        • Remove glasses/mask if possible
-                      </Text>
-                      <Text style={styles.tipText}>• Keep face centered</Text>
-                    </View>
-                  </View>
-                </View>
-              </View>
-
-              <View style={styles.cameraControls}>
-                <TouchableOpacity
-                  style={[styles.switchButton, { opacity: 0 }]}
-                  onPress={toggleCameraFacing}
-                  disabled={isProcessing}
-                >
-                  <Ionicons name="camera-reverse" size={24} color={getIconColor()} />
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={[
-                    styles.captureButton,
-                    (isProcessing || !cameraReady) && styles.processingButton,
-                  ]}
-                  onPress={takePicture}
-                  disabled={isProcessing || !cameraReady}
-                >
-                  {isProcessing ? (
-                    <ActivityIndicator size="large" color={getIconColor()} />
-                  ) : (
-                    <Ionicons name="camera" size={36} color={getIconColor()} />
-                  )}
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  style={styles.switchButton}
-                  onPress={() => {
-                    Toast.show({
-                      type: "info",
-                      text1: "Tips for better registration",
-                      text2:
-                        "Ensure good lighting and face the camera directly",
-                    });
-                  }}
-                >
-                  <Ionicons name="help-circle" size={24} color={getIconColor()} />
-                </TouchableOpacity>
-              </View>
+              <CameraPreview
+                cameraRef={camera.cameraRef}
+                cameraKey={camera.cameraKey}
+                cameraReady={camera.cameraReady}
+                facing={camera.facing}
+                pulseAnimation={pulseAnimation}
+                processingStep={registration.processingStep}
+                isProcessing={registration.isProcessing}
+              />
+              <CameraControls
+                isProcessing={registration.isProcessing}
+                cameraReady={camera.cameraReady}
+                onCapture={registration.takePicture}
+                onToggleFacing={camera.toggleFacing}
+              />
             </View>
           )}
-{/* 
-          {student && (
-            <View style={styles.studentInfoCard}>
-              <View style={styles.studentAvatar}>
-                <Ionicons name="person" size={30} color={getIconColor()} />
-              </View>
-              <View style={styles.studentDetails}>
-                <Text style={styles.studentName}>{student.name}</Text>
-                <Text style={styles.studentMeta}>
-                  Roll No: {student.rollNo} • {student.year} -{" "}
-                  {student.division}
-                </Text>
-              </View>
-            </View>
-          )} */}
         </KeyboardAvoidingView>
       </SafeAreaView>
     </LinearGradient>
@@ -696,51 +115,9 @@ export default function EnhancedSecureFaceRegistrationScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  safeArea: {
-    flex: 1,
-    paddingTop: 40,
-  },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-  },
-  permissionContainer: {
-    flex: 1,
-    justifyContent: "center",
-    alignItems: "center",
-    paddingHorizontal: 30,
-  },
-  permissionTitle: {
-    fontSize: 24,
-    fontWeight: "bold",
-    color: THEME.textColor,
-    marginTop: 20,
-    marginBottom: 15,
-  },
-  permissionMessage: {
-    fontSize: 16,
-    color: THEME.textSecondary,
-    textAlign: "center",
-    marginBottom: 30,
-    lineHeight: 24,
-  },
-  permissionButton: {
-    backgroundColor: getCardBackground(0.2),
-    paddingHorizontal: 30,
-    paddingVertical: 15,
-    borderRadius: 25,
-    borderWidth: 1,
-    borderColor: getBorderColor(0.3),
-  },
-  permissionButtonText: {
-    color: THEME.textColor,
-    fontSize: 16,
-    fontWeight: "bold",
-  },
+  container: { flex: 1 },
+  safeArea: { flex: 1, paddingTop: 40 },
+  loadingContainer: { flex: 1, justifyContent: "center", alignItems: "center" },
   header: {
     paddingHorizontal: 20,
     paddingTop: 10,
@@ -760,286 +137,5 @@ const styles = StyleSheet.create({
     textAlign: "center",
     lineHeight: 18,
   },
-  statusContainer: {
-    paddingHorizontal: 20,
-    marginBottom: 10,
-    alignItems: "center",
-  },
-  statusIndicator: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: getCardBackground(0.15),
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 15,
-    gap: 6,
-  },
-  statusLoading: {
-    backgroundColor: getCardBackground(0.2),
-  },
-  statusInfo: {
-    backgroundColor: "rgba(33, 150, 243, 0.8)",
-  },
-  statusWarning: {
-    backgroundColor: "rgba(255, 152, 0, 0.8)",
-  },
-  statusText: {
-    color: THEME.textColor,
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  cameraSection: {
-    flex: 1,
-    paddingHorizontal: 20,
-    justifyContent: "center",
-  },
-  cameraContainer: {
-    height: screenHeight * 0.4,
-    borderRadius: 20,
-    overflow: "hidden",
-    position: "relative",
-    backgroundColor: "#000",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 8,
-  },
-  camera: {
-    flex: 1,
-  },
-  overlay: {
-    ...StyleSheet.absoluteFillObject,
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingVertical: 30,
-  },
-  faceGuide: {
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  faceFrame: {
-    width: 150,
-    height: 180,
-    borderRadius: 75,
-    borderWidth: 2,
-    borderColor: getBorderColor(0.8),
-    borderStyle: "dashed",
-  },
-  guideContainer: {
-    alignItems: "center",
-    paddingHorizontal: 20,
-  },
-  guideText: {
-    color: THEME.textColor,
-    fontSize: 14,
-    fontWeight: "bold",
-    textAlign: "center",
-    backgroundColor: "rgba(0,0,0,0.7)",
-    paddingHorizontal: 15,
-    paddingVertical: 8,
-    borderRadius: 20,
-    marginBottom: 10,
-  },
-  tipsContainer: {
-    backgroundColor: "rgba(0,0,0,0.6)",
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 10,
-  },
-  tipText: {
-    color: THEME.textSecondary,
-    fontSize: 10,
-    lineHeight: 14,
-    textAlign: "center",
-  },
-  cameraControls: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    paddingHorizontal: 30,
-    paddingTop: 15,
-    paddingBottom: 10,
-  },
-  switchButton: {
-    backgroundColor: getCardBackground(0.15),
-    padding: 12,
-    borderRadius: 25,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
-  },
-  captureButton: {
-    backgroundColor: getCardBackground(0.2),
-    padding: 18,
-    borderRadius: 35,
-    borderWidth: 3,
-    borderColor: THEME.textColor,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 6,
-  },
-  processingButton: {
-    backgroundColor: "rgba(0,0,0,0.6)",
-    borderColor: getBorderColor(0.5),
-  },
-  previewContainer: {
-    flex: 1,
-    alignItems: "center",
-    paddingHorizontal: 20,
-    justifyContent: "center",
-  },
-  previewImage: {
-    width: screenWidth - 60,
-    height: screenHeight * 0.35,
-    borderRadius: 20,
-    marginBottom: 15,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.3,
-    shadowRadius: 8,
-    elevation: 8,
-  },
-  qualityIndicator: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: getCardBackground(0.4),
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 12,
-    marginBottom: 8,
-    gap: 5,
-    borderWidth:1,
-  },
-  qualityText: {
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  warningContainer: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "rgba(255, 152, 0, 0.2)",
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderRadius: 12,
-    marginBottom: 8,
-    gap: 6,
-    maxWidth: screenWidth - 80,
-  },
-  warningText: {
-    color: "#FF9800",
-    fontSize: 11,
-    fontWeight: "500",
-    flex: 1,
-  },
-  successIndicator: {
-    flexDirection: "row",
-    alignItems: "center",
-    backgroundColor: "rgba(76, 175, 80, 0.2)",
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 15,
-    marginBottom: 10,
-    gap: 6,
-    shadowColor: "#4CAF50",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  successText: {
-    color: THEME.textColor,
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  previewButtons: {
-    flexDirection: "row",
-    gap: 12,
-    marginTop: 8,
-  },
-  actionButton: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    borderRadius: 20,
-    minWidth: 90,
-    gap: 6,
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  retakeButton: {
-    backgroundColor: getCardBackground(0.2),
-    borderWidth: 1,
-    borderColor: getBorderColor(0.5),
-  },
-  registerButton: {
-    backgroundColor: "rgba(76, 175, 80, 0.9)",
-  },
-  buttonText: {
-    color: THEME.textColor,
-    fontSize: 12,
-    fontWeight: "bold",
-  },
-  studentInfoCard: {
-    flexDirection: "row",
-    backgroundColor: getCardBackground(0.15),
-    borderRadius: 15,
-    padding: 12,
-    marginHorizontal: 20,
-    marginBottom: 10,
-    alignItems: "center",
-    shadowColor: "#000",
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
-    borderColor: getBorderColor(0.2),
-    borderWidth: 1,
-  },
-  studentAvatar: {
-    backgroundColor: getCardBackground(0.2),
-    width: 50,
-    height: 50,
-    borderRadius: 25,
-    justifyContent: "center",
-    alignItems: "center",
-    marginRight: 12,
-  },
-  studentDetails: {
-    flex: 1,
-  },
-  studentName: {
-    color: THEME.textColor,
-    fontSize: 16,
-    fontWeight: "bold",
-    marginBottom: 2,
-  },
-  studentMeta: {
-    color: THEME.textSecondary,
-    fontSize: 12,
-    lineHeight: 16,
-  },
-  processingIndicator: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: "rgba(33, 150, 243, 0.8)",
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: 15,
-    marginHorizontal: 20,
-    marginBottom: 10,
-    gap: 6,
-  },
-  processingText: {
-    color: THEME.textColor,
-    fontSize: 12,
-    fontWeight: "600",
-  },
+  cameraSection: { flex: 1, paddingHorizontal: 20, justifyContent: "center" },
 });

@@ -14,7 +14,7 @@ import { useNavigation } from '@react-navigation/native';
 import { Animated } from 'react-native';
 import * as Application from 'expo-application';
 import * as Device from 'expo-device';
-import { THEME, getIconColor, getCardBackground, getBorderColor } from './theme2';
+import { THEME, getIconColor, getCardBackground, getBorderColor } from '../theme/theme2';
 import { Ionicons } from '@expo/vector-icons';
 
 export default function AuthScreen() {

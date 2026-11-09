@@ -21,7 +21,7 @@ import {
   getIconColor,
   getCardBackground,
   getBorderColor,
-} from "./theme2";
+} from "../theme/theme2";
 
 const SelectClass = () => {
   const [sessions, setSessions] = useState([]);
