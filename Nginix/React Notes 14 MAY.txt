@@ -1,0 +1,23 @@
+  const { hash } = useLocation();
+  useEffect(() => {
+    if (!hash) return;
+
+    // Small delay to wait for page to fully render
+    const timer = setTimeout(() => {
+      const el = document.querySelector(hash);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "start" });
+      }
+    }, 100);
+
+    return () => clearTimeout(timer);
+  }, [hash]); 
+
+this code helps wo jump to specific block of other page ... like if i have to go to block of president information
+use this on that page so that after the page renders then the call happens ...
+
+
+  <Link to="/about-aisc#college">
+                      <div className="option">About AISC</div>
+                    </Link> 
+this is example of that call

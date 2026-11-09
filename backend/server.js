@@ -96,13 +96,20 @@ async function deleteTestSessions() {
 //   totalSessions: COUNT
 // });
 
-deleteTestSessions();  // DELETE TEST DATA
+
 
 // app.use("/api/attendance", require("./routes/attendanceRoutes"));
 
 mongoose.connect(process.env.MONGO_URI)
-  .then(async() => {
-    app.listen(5000, () => console.log("Server running on port 5000"))
+  .then(async () => {
+    console.log("✅ MongoDB Connected Successfully");
 
-    })
-  .catch((err) => console.log(err));
+    await deleteTestSessions();
+
+    app.listen(5000, () => {
+      console.log("Server running on port 5000");
+    });
+  })
+  .catch((err) => {
+    console.error("❌ MongoDB Connection Failed:", err);
+  });

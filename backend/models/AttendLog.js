@@ -20,7 +20,15 @@ const logSchema = new mongoose.Schema({
   timestamp: { type: Date, default: Date.now },
 });
 
-// Add compound index for efficient queries
+// // Add compound index for efficient queries
+// logSchema.index(
+//   { studentId: 1, sessionId: 1 },
+//   { unique: true }
+// );
+// logSchema.index({ sessionId: 1 });
+// logSchema.index({ studentId: 1 });
+
+
 logSchema.index({ studentId: 1, subject: 1 });
 logSchema.index({ sessionId: 1 });
 

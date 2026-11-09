@@ -12,7 +12,7 @@ const studentSchema = new mongoose.Schema({
   lastScanAt: Date,
   deviceId: {
     type: String,
-    required: true,
+ 
   },
   deviceInfo: {
     deviceName: String,

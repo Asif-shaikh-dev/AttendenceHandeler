@@ -23,7 +23,7 @@ export const THEMES = {
       isDark: false,
     },
     green: {
-      gradientColors: ['#30cfd0', '#330867'],
+      gradientColors: ['#330867', '#30cfd0'],
       textColor: 'white',
       textSecondary: 'rgba(255,255,255,0.8)',
       textTertiary: 'rgba(255,255,255,0.6)',
@@ -60,7 +60,7 @@ export const THEMES = {
   };
   
   // Set your active theme here - just change this one line!
-  export const THEME = THEMES.sunset;
+  export const THEME = THEMES.fire
   
   // Helper function to get icon color based on theme
   export const getIconColor = (opacity = 1) => {

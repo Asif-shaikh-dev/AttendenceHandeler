@@ -146,45 +146,5 @@ router.get('/:id/attendance-stats', async (req, res) => {
   }
 });
 
-router.post("/generate", async (req, res) => {
-  const {
-    teacherId,
-    division,
-    subject,
-    year,
-    startDate,
-    totalSessions
-  } = req.body;
-
-  try {
-    const sessions = [];
-
-    for (let i = 0; i < totalSessions; i++) {
-      const d = new Date(startDate);
-      d.setDate(d.getDate() + i);
-
-      sessions.push({
-        teacherId,
-        division,
-        subject,
-        year,
-        date: d.toISOString().split("T")[0],
-        qrHash: `dummy_${Date.now()}_${i}`,
-        teacherLocation: {
-          latitude: 18.5,
-          longitude: 73.8,
-          accuracy: 5,
-          timestamp: Date.now()
-        }
-      });
-    }
-
-    await AttendSession.insertMany(sessions, { ordered: false });
-
-    res.json({ success: true, created: sessions.length });
-  } catch (err) {
-    res.status(500).json({ error: err.message });
-  }
-});
 
 module.exports = router;

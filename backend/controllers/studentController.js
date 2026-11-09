@@ -183,15 +183,15 @@ exports.scanQR = async (req, res) => {
     const student = await AttendStudent.findById(studentId);
     if (!student) return res.status(404).json({ message: "Student not found" });
 
-    if (!deviceId || student.deviceId !== deviceId) {
-      console.error(`🚨 SECURITY ALERT: Fake attendance attempt by ${student.email}`);
-      console.error(`Expected Device: ${student.deviceId}, Got: ${deviceId}`);
+    // if (!deviceId || student.deviceId !== deviceId) {
+    //   console.error(`🚨 SECURITY ALERT: Fake attendance attempt by ${student.email}`);
+    //   console.error(`Expected Device: ${student.deviceId}, Got: ${deviceId}`);
       
-      return res.status(403).json({ 
-        message: "Unauthorized device detected. Scan blocked.",
-        action: "SECURITY_VIOLATION"
-      });
-    }
+    //   return res.status(403).json({ 
+    //     message: "Unauthorized device detected. Scan blocked.",
+    //     action: "SECURITY_VIOLATION"
+    //   });
+    // }
 
     // Check division match
     if (student.division !== qrData.division) {
@@ -224,9 +224,21 @@ exports.scanQR = async (req, res) => {
 
     res.json({ message: "Attendance marked successfully" });
   } catch (err) {
-    console.error("Scan QR Error:", err);
-    res.status(500).json({ message: "Server error", error: err.message });
+    console.error("QR Attendance Error:", err);
+  
+    // ✅ Duplicate attendance protection
+    if (err.code === 11000) {
+      return res.status(400).json({
+        message: "Attendance already marked for this session"
+      });
+    }
+  
+    res.status(500).json({
+      message: "Server error",
+      error: err.message
+    });
   }
+  
 };
 
 // ✅ FIXED: Mark Attendance via Face Recognition
@@ -281,6 +293,18 @@ exports.markFaceAttendance = async (req, res) => {
     
   } catch (err) {
     console.error("Face Attendance Error:", err);
-    res.status(500).json({ message: "Server error", error: err.message });
+  
+    // ✅ Duplicate attendance protection
+    if (err.code === 11000) {
+      return res.status(400).json({
+        message: "Attendance already marked for this session"
+      });
+    }
+  
+    res.status(500).json({
+      message: "Server error",
+      error: err.message
+    });
   }
+  
 };

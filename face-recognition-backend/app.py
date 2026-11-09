@@ -318,34 +318,9 @@ main_executor = ThreadPoolExecutor(max_workers=OPTIMAL_WORKERS, thread_name_pref
 face_executor = ThreadPoolExecutor(max_workers=FACE_WORKERS, thread_name_prefix="Face")
 liveness_executor = ThreadPoolExecutor(max_workers=LIVENESS_WORKERS, thread_name_prefix="Liveness")
 
+from lb_fixes import rate_limit, install_lb_support
+install_lb_support(app, face_cache, face_encodings_collection)
 
-class RateLimiter:
-    def __init__(self):
-        self.requests = defaultdict(list)
-        self.lock = threading.Lock()
-    
-    def check(self, client_ip, max_requests, window):
-        now = time.time()
-        with self.lock:
-            reqs = self.requests[client_ip]
-            reqs[:] = [t for t in reqs if now - t < window]
-            if len(reqs) >= max_requests:
-                return False
-            reqs.append(now)
-            return True
-
-rate_limiter = RateLimiter()
-
-def rate_limit(max_req=50, window=60):
-    def decorator(f):
-        @wraps(f)
-        def wrapper(*args, **kwargs):
-            ip = request.remote_addr
-            if not rate_limiter.check(ip, max_req, window):
-                return jsonify({'success': False, 'message': 'Rate limit exceeded'}), 429
-            return f(*args, **kwargs)
-        return wrapper
-    return decorator
 
 @lru_cache(maxsize=128)
 def get_optimal_size(w, h, max_size=800):

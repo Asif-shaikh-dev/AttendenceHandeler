@@ -1,0 +1,2 @@
+cd C:\Users\Administrator\Downloads\ngrok-v3-stable-windows-amd64
+.\ngrok http --domain=kindly-verified-hare.ngrok-free.app 5001

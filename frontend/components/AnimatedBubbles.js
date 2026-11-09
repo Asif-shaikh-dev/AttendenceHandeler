@@ -52,7 +52,7 @@ export default React.memo(AnimatedBubbles);
 const styles = StyleSheet.create({
   bubble: {
     position: 'absolute',
-    bottom: -80,
+    bottom: -30,
     borderRadius: 100,
   },
 });

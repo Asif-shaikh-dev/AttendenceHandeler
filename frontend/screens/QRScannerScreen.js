@@ -15,7 +15,8 @@ import * as Location from 'expo-location';
 import { Ionicons } from '@expo/vector-icons';
 const { width: screenWidth, height: screenHeight } = Dimensions.get('window');
 import { useRoute } from '@react-navigation/native';
-import { THEME } from './theme2';
+// import { THEME } from './theme2';
+import { THEME, getIconColor, getBorderColor, getCardBackground } from './theme2';
 
 export default function QRScannerScreen() {
   const route = useRoute();
@@ -61,6 +62,112 @@ export default function QRScannerScreen() {
       return;
     }
   
+    // ✅ FIXED: Move fetchSessionData OUTSIDE of loadStudent
+    const fetchSessionData = async (attemptNumber = 1) => {
+      try {
+        setValidatingSession(true);
+        setFetchError(null);
+        
+        // console.log(`📡 Attempt ${attemptNumber}/${MAX_RETRIES}: Fetching session data for:`, sessionId);
+        
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 10000);
+        
+        const response = await axios.get(`/teachers/session/${sessionId}`, {
+          signal: controller.signal
+        });
+        
+        clearTimeout(timeoutId);
+        
+        if (!response.data) {
+          throw new Error('Empty response from server');
+        }
+    
+        // console.log('✅ Session data loaded successfully:', response.data);
+        
+        if (!response.data.subject || !response.data.teacherId) {
+          throw new Error('Session data is incomplete (missing subject or teacherId)');
+        }
+    
+        setSessionData(response.data);
+        
+        // console.log('🔍 Validating session status...');
+        
+        const validationController = new AbortController();
+        const validationTimeoutId = setTimeout(() => validationController.abort(), 10000);
+        
+        const validationRes = await axios.get(`/teachers/validate-session-again/${sessionId}`, {
+          signal: validationController.signal
+        });
+        
+        clearTimeout(validationTimeoutId);
+        
+        if (!validationRes.data.presentyActive) {
+          Toast.show({ 
+            type: 'error', 
+            text1: 'Session Expired',
+            text2: 'This session is no longer active',
+            visibilityTime: 4000
+          });
+          
+          setTimeout(() => {
+            navigation.replace('SelectClass');
+          }, 2000);
+          return;
+        }
+    
+        console.log('✅ Session validation successful');
+        setRetryCount(0);
+        
+      } catch (error) {
+        // console.error(`❌ Attempt ${attemptNumber} failed:`, error.message);
+        
+        if (error.name === 'AbortError') {
+          setFetchError('Request timed out');
+        } else if (error.response) {
+          setFetchError(`Server error: ${error.response.status}`);
+        } else if (error.request) {
+          setFetchError('No response from server');
+        } else {
+          setFetchError(error.message);
+        }
+        
+        if (attemptNumber < MAX_RETRIES) {
+          console.log(`⏳ Retrying in ${RETRY_DELAY/1000} seconds... (${attemptNumber}/${MAX_RETRIES})`);
+          
+          Toast.show({
+            type: 'info',
+            text1: 'Connection Issue',
+            text2: `Retrying... (${attemptNumber}/${MAX_RETRIES})`,
+            visibilityTime: 2000
+          });
+          
+          setRetryCount(attemptNumber);
+          
+          await new Promise(resolve => setTimeout(resolve, RETRY_DELAY));
+          
+          return fetchSessionData(attemptNumber + 1);
+          
+        } else {
+          // console.error('❌ All retry attempts failed');
+          
+          Toast.show({
+            type: 'error',
+            text1: 'Connection Failed',
+            text2: `Unable to load session after ${MAX_RETRIES} attempts. Please check your connection.`,
+            visibilityTime: 5000
+          });
+          
+          setTimeout(() => {
+            navigation.replace('SelectClass');
+          }, 3000);
+        }
+        
+      } finally {
+        setValidatingSession(false);
+      }
+    };
+  
     const checkBlocked = async () => {
       const blockedUntil = await AsyncStorage.getItem('blockedUntil');
       if (blockedUntil && Date.now() < parseInt(blockedUntil)) {
@@ -95,123 +202,6 @@ export default function QRScannerScreen() {
         setTimeout(() => {
           navigation.replace('Auth');
         }, 2000);
-
-        const fetchSessionData = async (attemptNumber = 1) => {
-          try {
-            setValidatingSession(true);
-            setFetchError(null);
-            
-            console.log(`📡 Attempt ${attemptNumber}/${MAX_RETRIES}: Fetching session data for:`, sessionId);
-            
-            // Add timeout to the request (10 seconds)
-            const controller = new AbortController();
-            const timeoutId = setTimeout(() => controller.abort(), 10000);
-            
-            const response = await axios.get(`/teachers/session/${sessionId}`, {
-              signal: controller.signal
-            });
-            
-            clearTimeout(timeoutId);
-            
-            if (!response.data) {
-              throw new Error('Empty response from server');
-            }
-        
-            console.log('✅ Session data loaded successfully:', response.data);
-            
-            // Validate required fields
-            if (!response.data.subject || !response.data.teacherId) {
-              throw new Error('Session data is incomplete (missing subject or teacherId)');
-            }
-        
-            setSessionData(response.data);
-            
-            // Validate session is still active
-            console.log('🔍 Validating session status...');
-            
-            const validationController = new AbortController();
-            const validationTimeoutId = setTimeout(() => validationController.abort(), 10000);
-            
-            const validationRes = await axios.get(`/teachers/validate-session-again/${sessionId}`, {
-              signal: validationController.signal
-            });
-            
-            clearTimeout(validationTimeoutId);
-            
-            if (!validationRes.data.presentyActive) {
-              Toast.show({ 
-                type: 'error', 
-                text1: 'Session Expired',
-                text2: 'This session is no longer active',
-                visibilityTime: 4000
-              });
-              
-              // Wait a bit before redirecting
-              setTimeout(() => {
-                navigation.replace('SelectClass');
-              }, 2000);
-              return;
-            }
-        
-            console.log('✅ Session validation successful');
-            setRetryCount(0); // Reset retry count on success
-            
-          } catch (error) {
-            console.error(`❌ Attempt ${attemptNumber} failed:`, error.message);
-            
-            // Handle abort/timeout errors
-            if (error.name === 'AbortError') {
-              setFetchError('Request timed out');
-            } else if (error.response) {
-              // Server responded with error
-              setFetchError(`Server error: ${error.response.status}`);
-            } else if (error.request) {
-              // Request made but no response
-              setFetchError('No response from server');
-            } else {
-              setFetchError(error.message);
-            }
-            
-            // Retry logic
-            if (attemptNumber < MAX_RETRIES) {
-              console.log(`⏳ Retrying in ${RETRY_DELAY/1000} seconds... (${attemptNumber}/${MAX_RETRIES})`);
-              
-              Toast.show({
-                type: 'info',
-                text1: 'Connection Issue',
-                text2: `Retrying... (${attemptNumber}/${MAX_RETRIES})`,
-                visibilityTime: 2000
-              });
-              
-              setRetryCount(attemptNumber);
-              
-              // Wait before retrying
-              await new Promise(resolve => setTimeout(resolve, RETRY_DELAY));
-              
-              // Recursive retry
-              return fetchSessionData(attemptNumber + 1);
-              
-            } else {
-              // All retries exhausted
-              console.error('❌ All retry attempts failed');
-              
-              Toast.show({
-                type: 'error',
-                text1: 'Connection Failed',
-                text2: `Unable to load session after ${MAX_RETRIES} attempts. Please check your connection.`,
-                visibilityTime: 5000
-              });
-              
-              // Give user more time to see the error before redirecting
-              setTimeout(() => {
-                navigation.replace('SelectClass');
-              }, 3000);
-            }
-            
-          } finally {
-            setValidatingSession(false);
-          }
-        };
       }
     };
   
@@ -236,7 +226,7 @@ export default function QRScannerScreen() {
     // Run all initialization tasks
     checkBlocked();
     loadStudent();
-    fetchSessionData(); // This will now auto-retry
+    fetchSessionData(); // ✅ Now it's accessible here
     setupPermissions();
   
     const timer = setTimeout(() => {
@@ -247,7 +237,6 @@ export default function QRScannerScreen() {
       clearTimeout(timer);
     };
   }, [sessionId, division, department]);
-
   const checkFaceRegistrationStatus = async (studentId) => {
     try {
       setCheckingFaceStatus(true);
@@ -452,7 +441,7 @@ export default function QRScannerScreen() {
         });
   
         setTimeout(() => {
-          navigation.replace('SelectClass');
+          navigation.replace('Auth');
         }, 2000);
   
       } else {
@@ -473,8 +462,8 @@ export default function QRScannerScreen() {
         );
       }
     } catch (error) {
-      console.error('❌ Face verification error:', error);
-      console.error('Error response:', error.response?.data);
+      // console.error('❌ Face verification error:', error);
+      // console.error('Error response:', error.response?.data);
       
       let errorTitle = 'Verification Failed';
       let errorMessage = 'Unable to verify your face. Please try again.';
@@ -482,7 +471,25 @@ export default function QRScannerScreen() {
       if (error.response && error.response.data) {
         errorMessage = error.response.data.message || errorMessage;
       }
+
+      if (errorMessage === 'Attendance already marked for this session') {
+        Alert.alert(
+          'Attendance Failed',
+          errorMessage,
+          [{ text: 'OK' }]
+        );
+        return;
+      }
   
+      if (errorMessage === 'Attendance already marked for this session') {
+        Alert.alert(
+          'Attendance Already Marked',
+          errorMessage,
+          [{ text: 'OK' }]
+        );
+        return;
+      }
+
       Alert.alert(
         errorTitle,
         errorMessage,
@@ -674,12 +681,12 @@ const handleBarcodeScanned = async ({ data }) => {
     });
 
     setTimeout(() => {
-      navigation.replace('SelectClass');
+      navigation.replace('Auth');
     }, 2000);
 
   } catch (err) {
-    console.error('❌ Scan error:', err);
-    console.error('Error response:', err.response?.data);
+    // console.error('❌ Scan error:', err);
+    // console.error('Error response:', err.response?.data);
     
     Toast.show({ 
       type: 'error', 
@@ -699,7 +706,7 @@ const handleBarcodeScanned = async ({ data }) => {
     return (
       <LinearGradient colors={THEME.gradientColors} style={styles.container}>
         <SafeAreaView style={styles.center}>
-          <Ionicons name="camera-outline" size={80} color="white" />
+          <Ionicons name="camera-outline" size={80} color={getIconColor()} />
           <Text style={styles.permissionTitle}>Camera Access Required</Text>
           <Text style={styles.permissionMessage}>
             We need camera access for QR scanning and face recognition attendance.
@@ -716,7 +723,7 @@ const handleBarcodeScanned = async ({ data }) => {
     return (
       <LinearGradient colors={THEME.gradientColors} style={styles.container}>
         <SafeAreaView style={styles.center}>
-          <Ionicons name="location-outline" size={80} color="white" />
+          <Ionicons name="location-outline" size={80} color={getIconColor()} />
           <Text style={styles.permissionTitle}>Location Access Required</Text>
           <Text style={styles.permissionMessage}>
             Location access is required for attendance marking and proximity verification.
@@ -771,7 +778,7 @@ const handleBarcodeScanned = async ({ data }) => {
               onPress={() => navigation.navigate('SelectClass')}
               style={styles.backButton}
             >
-              <Ionicons name="arrow-back" size={18} color="white" />
+              <Ionicons name="arrow-back" size={18} color={getIconColor()} />
               <Text style={styles.backButtonText}>Back</Text>
             </TouchableOpacity>
 
@@ -785,7 +792,7 @@ const handleBarcodeScanned = async ({ data }) => {
                 onPress={() => navigation.navigate('Face')}
                 style={styles.backButton}
               >
-                <Ionicons name="person-add" size={18} color="white" />
+                <Ionicons name="person-add" size={18} color={getIconColor()} />
                 <Text style={styles.backButtonText}>Register</Text>
               </TouchableOpacity>
             )}
@@ -797,7 +804,7 @@ const handleBarcodeScanned = async ({ data }) => {
                 <Ionicons
                   name={facing === 'front' ? 'scan' : 'qr-code'}
                   size={22}
-                  color="white"
+                  color={getIconColor()}
                 />
                 <Text style={styles.title}>
                   {facing === 'front' ? 'Face Recognition' : 'QR Code Scanner'}
@@ -835,7 +842,7 @@ const handleBarcodeScanned = async ({ data }) => {
         {/* Location Status */}
         {loadingLocation ? (
           <View style={styles.locationStatus}>
-            <ActivityIndicator size="small" color="white" />
+            <ActivityIndicator size="small" color={getIconColor()} />
             <Text style={styles.locationText}>Acquiring location for verification...</Text>
           </View>
         ) : location ? (
@@ -1008,7 +1015,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   backButtonText: {
-    color: 'white',
+    color: THEME.textColor,
     fontSize: 13,
     fontWeight: '600',
   },
@@ -1016,13 +1023,13 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   brandTitle: {
-    color: 'white',
+    color: THEME.textColor,
     fontSize: 18,
     fontWeight: '700',
     letterSpacing: 0.5,
   },
   brandSubtitle: {
-    color: 'rgba(255,255,255,0.8)',
+    color: THEME.textSecondary,
     fontSize: 10,
     fontWeight: '500',
     textTransform: 'uppercase',
@@ -1042,13 +1049,13 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 17,
     fontWeight: '600',
-    color: 'white',
+    color: THEME.textColor,
     textAlign: 'center',
   },
   teacherName: {
     fontSize: 14,
     fontWeight: '500',
-    color: 'rgba(255,255,255,0.8)',
+    color: THEME.textSecondary,
     textAlign: 'center',
     marginTop: 4,
   },
@@ -1068,7 +1075,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(255, 82, 82, 0.25)',
   },
   statusText: {
-    color: 'white',
+    color: THEME.textColor,
     fontSize: 12,
     fontWeight: '600',
   },
@@ -1090,7 +1097,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   locationText: {
-    color: 'white',
+    color: THEME.textColor,
     fontSize: 12,
     fontWeight: '500',
   },
@@ -1133,10 +1140,12 @@ const styles = StyleSheet.create({
     position: 'absolute',
     top: 15,
     right: 15,
-    backgroundColor: 'rgba(0,0,0,0.7)',
     padding: 10,
     borderRadius: 25,
     zIndex: 10,
+    backgroundColor: 'rgba(0,0,0,0.7)' ,
+    borderWidth: THEME.isDark ? 0 : 1,
+    borderColor: getBorderColor(0.2),
   },
   locationButton: {
     position: 'absolute',
@@ -1281,7 +1290,7 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   securityText: {
-    color: 'rgba(255,255,255,0.7)',
+    color:THEME.textSecondary,
     fontSize: 11,
     fontWeight: '500',
   },
