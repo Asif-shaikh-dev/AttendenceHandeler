@@ -249,16 +249,16 @@ exports.markFaceAttendance = async (req, res) => {
     const student = await AttendStudent.findById(studentId);
     if (!student) return res.status(404).json({ message: "Student not found" });
 
-    // Same device security check as scanQR
-    if (!deviceId || student.deviceId !== deviceId) {
-      console.error(`🚨 SECURITY ALERT: Fake attendance attempt by ${student.email}`);
-      console.error(`Expected Device: ${student.deviceId}, Got: ${deviceId}`);
+    // // Same device security check as scanQR
+    // if (!deviceId || student.deviceId !== deviceId) {
+    //   console.error(`🚨 SECURITY ALERT: Fake attendance attempt by ${student.email}`);
+    //   console.error(`Expected Device: ${student.deviceId}, Got: ${deviceId}`);
       
-      return res.status(403).json({ 
-        message: "Unauthorized device detected. Scan blocked.",
-        action: "SECURITY_VIOLATION"
-      });
-    }
+    //   return res.status(403).json({ 
+    //     message: "Unauthorized device detected. Scan blocked.",
+    //     action: "SECURITY_VIOLATION"
+    //   });
+    // }
 
     // Same validation as scanQR
     if (student.division !== sessionData.division) {

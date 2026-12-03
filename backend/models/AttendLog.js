@@ -28,8 +28,10 @@ const logSchema = new mongoose.Schema({
 // logSchema.index({ sessionId: 1 });
 // logSchema.index({ studentId: 1 });
 
-
+logSchema.index({ studentId: 1, sessionId: 1 }, { unique: true });
 logSchema.index({ studentId: 1, subject: 1 });
 logSchema.index({ sessionId: 1 });
+
+ 
 
 module.exports = mongoose.model("AttendLog", logSchema);
