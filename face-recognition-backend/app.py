@@ -30,8 +30,8 @@ if sys.platform == 'win32':
     sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
     sys.stderr = io.TextIOWrapper(sys.stderr.buffer, encoding='utf-8')
 # Import YOLO detector (instead of CNN)
-from AI import YOLOSpoofDetector
-
+# from AI import YOLOSpoofDetector
+from silent_spoof import SilentSpoofDetector
 load_dotenv()
 
 
@@ -39,11 +39,11 @@ load_dotenv()
 
 
 
-spoof_detector = YOLOSpoofDetector(
-    model_path='models/best12kTrain.pt',
-    confidence_threshold=0.7
-)
-
+# spoof_detector = YOLOSpoofDetector(
+#     model_path='models/best12kTrain.pt',
+#     confidence_threshold=0.7
+# )
+spoof_detector = SilentSpoofDetector(threshold=0.80)
 
 
 # HIGH-PERFORMANCE CONFIGURATION FOR 500+ CONCURRENT STUDENTS
@@ -465,7 +465,7 @@ def verify_attendance():
                     'confidence': float(live_conf),
                     'confidence_percent': round(float(live_conf) * 100, 2),
                     'class': live_class,
-                    'model': 'YOLO'
+                    'model': 'MiniFASNet'
                 },
                 'processing_time': round(elapsed, 3)
             }), 400
@@ -479,7 +479,7 @@ def verify_attendance():
                     'confidence': float(live_conf),
                     'confidence_percent': round(float(live_conf) * 100, 2),
                     'class': live_class,
-                    'model': 'YOLO'
+                    'model': 'MiniFASNet'
                 }
             }), 400
         
@@ -498,7 +498,7 @@ def verify_attendance():
             'confidence': float(live_conf),
             'confidence_percent': round(float(live_conf) * 100, 2),
             'class': live_class,
-            'model': 'YOLO',
+            'model': 'MiniFASNet',
             'threshold': spoof_detector.confidence_threshold
         }
 
@@ -556,7 +556,7 @@ def verify_attendance():
                 'confidence': float(live_conf),
                 'confidence_percent': round(float(live_conf) * 100, 2),
                 'class': live_class,
-                'model': 'YOLO'
+                'model': 'MiniFASNet'
             }
         print("❌ EXCEPTION OCCURRED:", e)
         return jsonify(error_response), 500
@@ -612,6 +612,15 @@ def register_face():
 
         print("Image shape:", image_array.shape)
 
+        print("5. Extracting face encoding...")
+        face_enc, enc_err = extract_face_encoding(image_array)
+        print("Encoding error:", enc_err)
+
+        if enc_err:
+            return jsonify({'success': False, 'message': enc_err}), 400
+
+        print("Encoding length:", len(face_enc))
+
         # Liveness
         print("4. Running liveness detection...")
         is_real, live_conf, live_class = spoof_detector.check_liveness(image_array)
@@ -626,14 +635,7 @@ def register_face():
             }), 400
 
         # Face Encoding
-        print("5. Extracting face encoding...")
-        face_enc, enc_err = extract_face_encoding(image_array)
-        print("Encoding error:", enc_err)
-
-        if enc_err:
-            return jsonify({'success': False, 'message': enc_err}), 400
-
-        print("Encoding length:", len(face_enc))
+      
 
         # Check duplicates
         print("6. Checking for duplicate faces...")
@@ -729,6 +731,11 @@ def identify_student():
         image_array, img_err = decode_image(image_data)
         if img_err:
             return jsonify({'success': False, 'message': img_err}), 400
+    
+        # Extract encoding
+        unknown_enc, enc_err = extract_face_encoding(image_array)
+        if enc_err:
+            return jsonify({'success': False, 'message': enc_err}), 400
         
         # Check liveness
         is_real, live_conf, live_class = spoof_detector.check_liveness(image_array)
@@ -739,10 +746,7 @@ def identify_student():
                 'liveness': {'is_real': False, 'confidence': live_conf}
             }), 400
         
-        # Extract encoding
-        unknown_enc, enc_err = extract_face_encoding(image_array)
-        if enc_err:
-            return jsonify({'success': False, 'message': enc_err}), 400
+
         
         # Match face
         is_match, match_info = face_cache.match_face(unknown_enc, threshold)
@@ -801,7 +805,7 @@ def check_liveness_only():
 @app.route('/api/face/validate', methods=['POST'])
 @rate_limit(max_req=100, window=60)
 def validate_face():
-    """Pre-validate face image quality with YOLO liveness detection"""
+    """Pre-validate face image quality with Liveness Detection"""
     try:
         print("\n--- validate_face() CALLED ---")
 
@@ -831,33 +835,9 @@ def validate_face():
                 'suggestions': ['Use higher resolution camera', 'Move closer to camera'],
                 'ready': False
             }), 400
+        
 
-        # STEP 3: YOLO Liveness Detection
-        is_real, live_conf, live_class = spoof_detector.check_liveness(image_array)
-        print(f"YOLO result: is_real={is_real}, confidence={live_conf:.3f}, class={live_class}")
-
-        if not is_real:
-            print("ERROR: Spoof detected by YOLO")
-            return jsonify({
-                'success': False,
-                'message': 'Fake face detected (photo/video/screen)',
-                'spoof_check': {
-                    'is_real': is_real,
-                    'confidence': round(live_conf, 3),
-                    'confidence_percent': round(live_conf * 100, 2),
-                    'class': live_class,
-                    'model': 'YOLO',
-                    'threshold': spoof_detector.confidence_threshold
-                },
-                'suggestions': [
-                    'Use live camera feed, not photos',
-                    'Ensure you are physically present',
-                    'Remove any screens or printed images'
-                ],
-                'ready': False
-            }), 400
-
-        # 4: Face detection 
+       # STEP 3: Face detection
         print("Running face_recognition.face_locations()...")
         locations = face_recognition.face_locations(image_array, model="hog")
         print("Face locations found:", locations)
@@ -867,13 +847,6 @@ def validate_face():
             return jsonify({
                 'success': False,
                 'message': 'No face detected',
-                'spoof_check': {
-                    'is_real': is_real,
-                    'confidence': round(live_conf, 3),
-                    'confidence_percent': round(live_conf * 100, 2),
-                    'class': live_class,
-                    'model': 'YOLO'
-                },
                 'suggestions': [
                     'Ensure proper lighting',
                     'Face camera directly',
@@ -887,17 +860,36 @@ def validate_face():
             return jsonify({
                 'success': False,
                 'message': f'{len(locations)} faces detected',
+                'suggestions': ['Ensure only one person is in frame'],
+                'ready': False
+            }), 400
+
+       # STEP 4: Liveness Detection (only runs when exactly one face exists)
+        is_real, live_conf, live_class = spoof_detector.check_liveness(image_array)
+        print(f"Liveness result: is_real={is_real}, confidence={live_conf:.3f}, class={live_class}")
+
+        if not is_real:
+            print("ERROR: Spoof detected")
+            return jsonify({
+                'success': False,
+                'message': 'Fake face detected (photo/video/screen)',
                 'spoof_check': {
                     'is_real': is_real,
                     'confidence': round(live_conf, 3),
                     'confidence_percent': round(live_conf * 100, 2),
                     'class': live_class,
-                    'model': 'YOLO'
+                    'model': 'MiniFASNet',
+                    'threshold': spoof_detector.confidence_threshold
                 },
-                'suggestions': ['Ensure only one person is in frame'],
+                'suggestions': [
+                    'Use live camera feed, not photos',
+                    'Ensure you are physically present',
+                    'Remove any screens or printed images'
+                ],
                 'ready': False
             }), 400
 
+       
         # 5: Face quality scoring 
         top, right, bottom, left = locations[0]
         face_area = (right - left) * (bottom - top)
@@ -967,7 +959,7 @@ def validate_face():
                 'confidence': round(live_conf, 3),
                 'confidence_percent': round(live_conf * 100, 2),
                 'class': live_class,
-                'model': 'YOLO',
+                'model': 'MiniFASNet',
                 'threshold': spoof_detector.confidence_threshold
             },
             'face_detection': {
@@ -1372,11 +1364,11 @@ def initialize():
         
         # YOLO status
         if spoof_detector.enabled:
-            logger.info(" YOLO Spoof Detection: ENABLED")
+            logger.info(" 	Spoof Detection: ENABLED")
             logger.info(f"   Model: {spoof_detector.model_path}")
             logger.info(f"   Threshold: {spoof_detector.confidence_threshold}")
         else:
-            logger.warning(" YOLO Spoof Detection: DISABLED")
+            logger.warning(" 	Spoof Detection: DISABLED")
 
         logger.info("Loading face cache from database...")
         face_cache.load_from_db()

@@ -9,7 +9,8 @@ Examples (run from any terminal while nginx + 3 instances are up):
 
   # realistic: heavy liveness check (YOLO) with a real face photo
   python load_test.py --mode liveness --image face.jpg --stages 20,60,150 -c 30
-  python load_test_NGINIX.py --mode liveness --image img1.jpg --stages 20,60,150 -c 30
+  
+  
   python load_test_NGINIX.py --mode liveness --image img2.jpg --stages 20,60,150 -c 30
 
   only one server:
