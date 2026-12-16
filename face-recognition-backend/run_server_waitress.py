@@ -22,10 +22,12 @@ if __name__ == "__main__":
     threading.Thread(target=face_app.background_maintenance,
                      daemon=True, name="Maintenance").start()
 
-    face_app.logger.info(f"Waitress serving on 0.0.0.0:{port} ({threads} threads)")
+    # Local only: nginx and the Node backend reach it on this computer.
+    host = os.environ.get("HOST", "127.0.0.1")
+    face_app.logger.info(f"Waitress serving on {host}:{port} ({threads} threads)")
     serve(
         face_app.app,
-        host="0.0.0.0",
+        host=host,
         port=port,
         threads=threads,
         connection_limit=500,

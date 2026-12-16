@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useCallback, useRef } from "react";
+import React, { useState, useCallback, useRef } from "react";
 import {
   View,
   Text,
@@ -13,9 +13,11 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
 import AnimatedBubbles from "../components/AnimatedBubbles";
 import { Ionicons } from "@expo/vector-icons";
-import axios from "../config/api";
-import { useNavigation } from "@react-navigation/native";
-import AsyncStorage from "@react-native-async-storage/async-storage";
+import api from "../config/api";
+import { getSession } from "../utils/session";
+import { logout } from "../navigation/navigationRef";
+import { useFocusEffect, useNavigation } from "@react-navigation/native";
+import Toast from "react-native-toast-message";
 import {
   THEME,
   getIconColor,
@@ -27,78 +29,47 @@ const SelectClass = () => {
   const [sessions, setSessions] = useState([]);
   const [loading, setLoading] = useState(true);
   const navigation = useNavigation();
-  const [student, setStudent] = useState(null);
+  const student = getSession()?.user;
   const [attendanceStats, setAttendanceStats] = useState(null);
   const [loadingStats, setLoadingStats] = useState(true);
-  const fadeAnim = useRef(new Animated.Value(0)).current;
-  const slideAnim = useRef(new Animated.Value(0.95)).current;
   const [toggleInfo, setToggleInfo] = useState(false);
   const expandAnim = useRef(new Animated.Value(0)).current;
   const rotateAnim = useRef(new Animated.Value(0)).current;
 
-  useEffect(() => {
-    const loadStudent = async () => {
-      const id = await AsyncStorage.getItem("studentId");
-      if (!id) return;
-      const res = await axios.get(`/students/${id}`);
-      setStudent(res.data);
-      // Load attendance stats
-      await fetchAttendanceStats(id);
-    };
-    loadStudent();
-  }, []);
-
-  const fetchAttendanceStats = async (studentId) => {
+  const fetchAttendanceStats = useCallback(async () => {
     try {
-      setLoadingStats(true);
-      const response = await axios.get(
-        `/students/${studentId}/attendance-stats`
-      );
-      setAttendanceStats(response.data);
-      console.log("Fetched attendance stats:", response.data);
-    } catch (error) {
-      console.error("Error fetching attendance stats:", error);
+      const { data } = await api.get("/students/me/attendance-stats");
+      setAttendanceStats(data);
+    } catch {
+      setAttendanceStats(null);
     } finally {
       setLoadingStats(false);
     }
-  };
+  }, []);
 
-  const fetchSessions = useCallback(async () => {
-    if (!student) return;
+  const fetchSessions = useCallback(async (quiet) => {
+    if (!quiet) setLoading(true);
     try {
-      setLoading(true);
-      const res = await axios.get(`/sessions/active`, {
-        params: {
-          year: student.year,
-          division: student.division,
-          department: student.department,
-        },
-      });
-      setSessions(res.data || []);
-
-      Animated.parallel([
-        Animated.timing(fadeAnim, {
-          toValue: 1,
-          duration: 800,
-          useNativeDriver: true,
-        }),
-        Animated.timing(slideAnim, {
-          toValue: 0,
-          duration: 600,
-          useNativeDriver: true,
-        }),
-      ]).start();
-    } catch (err) {
-      console.error("Error fetching sessions:", err);
-      setSessions([]);
+      const { data } = await api.get("/sessions/active");
+      setSessions(data);
+    } catch {
+      if (!quiet) {
+        Toast.show({ type: "error", text1: "Could not load sessions", text2: "Check your internet and try again" });
+      }
     } finally {
       setLoading(false);
     }
-  }, [student, fadeAnim, slideAnim]);
+  }, []);
 
-  useEffect(() => {
-    fetchSessions();
-  }, [fetchSessions]);
+  // Load when the screen opens, then check for new sessions every 20 seconds
+  useFocusEffect(
+    useCallback(() => {
+      fetchAttendanceStats();
+      fetchSessions();
+      const timer = setInterval(() => fetchSessions(true), 20000);
+      return () => clearInterval(timer);
+    }, [fetchAttendanceStats, fetchSessions])
+  );
 
   const toggleStudentInfo = () => {
     const toValue = toggleInfo ? 0 : 1;
@@ -132,16 +103,10 @@ const SelectClass = () => {
 
   const handleSelect = (session) => {
     navigation.navigate("QRScanner", {
-      division: student.division,
-      department: student.department,
       teacherName: session.teacherName,
       subject: session.subject,
       sessionId: session.sessionId,
     });
-  };
-
-  const handleBack = () => {
-    navigation.replace("Auth");
   };
 
   const getAttendanceColor = (percentage) => {
@@ -162,8 +127,8 @@ const SelectClass = () => {
       <SafeAreaView style={styles.safeArea}>
         {/* Header Section */}
         <View style={styles.header}>
-          <TouchableOpacity style={styles.backButton} onPress={handleBack}>
-            <Ionicons name="arrow-back" size={24} color={getIconColor()} />
+          <TouchableOpacity style={styles.backButton} onPress={logout} accessibilityLabel="Log out">
+            <Ionicons name="log-out-outline" size={24} color={getIconColor()} />
           </TouchableOpacity>
 
           <View style={styles.headerContent}>
@@ -179,7 +144,7 @@ const SelectClass = () => {
 
           <TouchableOpacity
             style={styles.refreshButton}
-            onPress={fetchSessions}
+            onPress={() => fetchSessions()}
           >
             <Ionicons name="refresh" size={24} color={getIconColor()} />
           </TouchableOpacity>
@@ -194,6 +159,7 @@ const SelectClass = () => {
                   <Text style={[styles.avatarText, { color: THEME.textColor }]}>
                     {student.name
                       .split(" ")
+                      .filter(Boolean)
                       .map((n) => n[0])
                       .join("")}
                   </Text>
@@ -628,7 +594,7 @@ const SelectClass = () => {
             </Text>
             <TouchableOpacity
               style={styles.retryButton}
-              onPress={fetchSessions}
+              onPress={() => fetchSessions()}
             >
               <Ionicons name="refresh" size={20} color={getIconColor()} />
               <Text style={[styles.retryText, { color: THEME.textColor }]}>

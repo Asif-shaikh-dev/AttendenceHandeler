@@ -1,473 +1,154 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
 import AnimatedBubbles from '../components/AnimatedBubbles';
 import {
   View, Text, TouchableOpacity, StyleSheet, SafeAreaView,
-  ActivityIndicator, ScrollView, Alert
+  ActivityIndicator, Alert, Platform, StatusBar, BackHandler
 } from 'react-native';
 import Toast from 'react-native-toast-message';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import axios from '../config/api';
 import QRCode from 'react-native-qrcode-svg';
-import { useNavigation } from '@react-navigation/native';
-import { Platform, StatusBar } from 'react-native';
 import TextTicker from 'react-native-text-ticker';
-import * as Location from 'expo-location';
-import { BackHandler } from 'react-native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import api, { errorMessage } from '../config/api';
+import { getSession } from '../utils/session';
+import { getLocation } from '../utils/location';
+import { logout } from '../navigation/navigationRef';
 
+const QR_REFRESH_MS = 5000; // the server changes the code every 15 seconds
+
+const confirmLogout = () => {
+  Alert.alert('Log out?', 'Open attendance stays open until its time ends.', [
+    { text: 'Cancel', style: 'cancel' },
+    { text: 'Log out', onPress: logout },
+  ]);
+  return true; // stops the default back button action
+};
 
 export default function TeacherQR() {
-  const [division, setDivision] = useState('A');
-  const [qrData, setQrData] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [showTable, setShowTable] = useState(true);
-  const [attendanceList, setAttendanceList] = useState([]);
-  const [total, setTotal] = useState({ present: 0, total: 0 });
-  const [techername, setTechername] = useState('');
-
   const navigation = useNavigation();
+  const teacher = getSession()?.user;
+  const [division, setDivision] = useState('A');
+  const divisionRef = useRef(division); // ignores replies for a division no longer on screen
+  divisionRef.current = division;
+  const [session, setSession] = useState(null); // today's latest lecture, or null
+  const [endsAt, setEndsAt] = useState(null);
+  const [remaining, setRemaining] = useState(0);
+  const [qrValue, setQrValue] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [working, setWorking] = useState('');
+  const [loadError, setLoadError] = useState('');
 
-  const [teacherLocation, setTeacherLocation] = useState(null);
-  const [locationPermission, setLocationPermission] = useState(null);
-  const [loadingLocation, setLoadingLocation] = useState(false);
-  const [locationReady, setLocationReady] = useState(false);
-  const [watchId, setWatchId] = useState(null);
+  const isOpen = endsAt !== null;
 
-  // Updated presenty state management with refs for proper cleanup
-  const [presentyActive, setPresentyActive] = useState(false);
-  const [presentyLoading, setPresentyLoading] = useState(false);
-  const [timeRemaining, setTimeRemaining] = useState(null);
-  
-  // Use refs to track intervals and prevent multiple timers
-  const timerIntervalRef = useRef(null);
-  const statusCheckIntervalRef = useRef(null);
-
-
-  
-  
-  
-    useEffect(() => {
-      const backAction = async() => {
-        await AsyncStorage.removeItem('teacherToken');
-        await AsyncStorage.removeItem('teacherInfo');
-        await AsyncStorage.removeItem('teacherLocation');
-        await AsyncStorage.removeItem('locationPermission');
-        navigation.navigate('TeacherLogin'); // Go to specific page
-        return true; // Prevent default back behavior
-      };
-    
-      const backHandler = BackHandler.addEventListener(
-        'hardwareBackPress',
-        backAction
-      );
-    
-      return () => backHandler.remove(); // Cleanup
-    }, []);
-    
-  
-
-
-
-  useEffect(() => {
-    initializeLocation();
-    loadTeacherInfo();
-    
-    // Set up status check interval
-    statusCheckIntervalRef.current = setInterval(() => {
-      checkPresentyStatus();
-    }, 30000);
-
-    return () => {
-      // Cleanup on unmount
-      if (watchId) {
-        Location.watchPositionAsync.clearWatch?.(watchId);
-      }
-      if (timerIntervalRef.current) {
-        clearInterval(timerIntervalRef.current);
-      }
-      if (statusCheckIntervalRef.current) {
-        clearInterval(statusCheckIntervalRef.current);
-      }
-    };
+  const showSession = useCallback((next) => {
+    setSession(next);
+    setQrValue(null);
+    setRemaining(next?.remainingMs || 0);
+    setEndsAt(next?.remainingMs > 0 ? Date.now() + next.remainingMs : null);
   }, []);
 
-  // Generate QR when location is ready or division changes
-  useEffect(() => {
-    if (locationReady && teacherLocation) {
-      fetchQR();
-      // Reset presenty status when division changes
-      checkPresentyStatus();
-    }
-  }, [division, locationReady, teacherLocation]);
-
-  // Clear timer when division changes
-  useEffect(() => {
-    if (timerIntervalRef.current) {
-      clearInterval(timerIntervalRef.current);
-      timerIntervalRef.current = null;
-    }
-    // Reset timer display when division changes
-    if (!presentyActive) {
-      setTimeRemaining(null);
-    }
-  }, [division]);
-
-  const loadTeacherInfo = async () => {
+  const loadSession = useCallback(async () => {
+    setLoading(true);
+    setLoadError('');
+    showSession(null);
     try {
-      const info = await AsyncStorage.getItem('teacherInfo');
-      if (info) {
-        const teacher = JSON.parse(info);
-        setTechername(teacher.name);
-        // Check initial presenty status
-        await checkPresentyStatus();
-      }
-    } catch (err) {
-      console.error('Error loading teacher info:', err);
+      const { data } = await api.get('/teachers/sessions/current', { params: { division } });
+      if (divisionRef.current === division) showSession(data.session);
+    } catch (error) {
+      if (divisionRef.current === division) setLoadError(errorMessage(error));
+    } finally {
+      if (divisionRef.current === division) setLoading(false);
     }
-  };
+  }, [division, showSession]);
 
-  const checkPresentyStatus = async () => {
-    try {
-      const info = await AsyncStorage.getItem('teacherInfo');
-      if (!info) return;
+  useFocusEffect(
+    useCallback(() => {
+      loadSession();
+      const back = BackHandler.addEventListener('hardwareBackPress', confirmLogout);
+      return () => back.remove();
+    }, [loadSession])
+  );
 
-      const teacher = JSON.parse(info);
-      const res = await axios.get(`/teachers/presenty-status/${teacher.teacherId}`);
-      
-      const wasActive = presentyActive;
-      const isNowActive = res.data.presentyActive;
-      
-      setPresentyActive(isNowActive);
-      
-      // If presenty was just disabled, clear the timer
-      if (wasActive && !isNowActive) {
-        clearTimer();
-        setTimeRemaining(null);
-        return;
-      }
-      
-      // Calculate time remaining if active
-      if (isNowActive && res.data.activatedAt) {
-        const activatedTime = new Date(res.data.activatedAt).getTime();
-        const currentTime = Date.now();
-        const elapsed = currentTime - activatedTime;
-        const remaining = Math.max(0, 600000 - elapsed); // 10 minutes - elapsed time
-        
-        if (remaining > 0) {
-          setTimeRemaining(remaining);
-          // Start countdown timer if not already running
-          if (!timerIntervalRef.current) {
-            startCountdownTimer(remaining);
-          }
-        } else {
-          // Auto-deactivate on frontend if time expired
-          setPresentyActive(false);
-          setTimeRemaining(null);
-          clearTimer();
-        }
-      } else if (!isNowActive) {
-        setTimeRemaining(null);
-        clearTimer();
-      }
-    } catch (err) {
-      console.error('Error checking presenty status:', err);
-    }
-  };
-
-  const clearTimer = () => {
-    if (timerIntervalRef.current) {
-      clearInterval(timerIntervalRef.current);
-      timerIntervalRef.current = null;
-    }
-  };
-
-  const startCountdownTimer = (initialTime) => {
-    // Clear any existing timer first
-    clearTimer();
-    
-    const startTime = Date.now();
-    
-    timerIntervalRef.current = setInterval(() => {
-      const elapsed = Date.now() - startTime;
-      const remaining = Math.max(0, initialTime - elapsed);
-      
-      setTimeRemaining(remaining);
-      
-      if (remaining <= 0) {
-        setPresentyActive(false);
-        setTimeRemaining(null);
-        clearTimer();
-        Toast.show({
-          type: 'info',
-          text1: 'Presenty Auto-Deactivated',
-          text2: '10 minute session expired'
-        });
+  // Countdown
+  useEffect(() => {
+    if (!endsAt) return undefined;
+    const timer = setInterval(() => {
+      const left = endsAt - Date.now();
+      setRemaining(Math.max(0, left));
+      if (left <= 0) {
+        setEndsAt(null);
+        setQrValue(null);
+        Toast.show({ type: 'info', text1: 'Attendance closed', text2: 'The 10 minutes are over' });
       }
     }, 1000);
-  };
+    return () => clearInterval(timer);
+  }, [endsAt]);
 
-  // Initialize location - check storage first, then get fresh location if needed
-  const initializeLocation = async () => {
-    try {
-      // First, try to load saved location from AsyncStorage
-      const savedLocation = await AsyncStorage.getItem('teacherLocation');
-      const savedPermission = await AsyncStorage.getItem('locationPermission');
-      
-      if (savedLocation && savedPermission === 'granted') {
-        const location = JSON.parse(savedLocation);
-        
-        // Check if saved location is recent (less than 1 hour old)
-        const locationAge = Date.now() - (location.timestamp || 0);
-        const oneHour = 60 * 60 * 1000; // 1 hour in milliseconds
-        
-        if (locationAge < oneHour) {
-          // Use saved location
-          setTeacherLocation(location);
-          setLocationPermission('granted');
-          setLocationReady(true);
-          
-          Toast.show({
-            type: 'success',
-            text1: 'Using saved location',
-            text2: 'Location loaded from storage'
-          });
-          return;
-        }
-      }
-
-      // If no saved location or it's too old, get fresh location
-      await setupLocation();
-      
-    } catch (error) {
-      console.error('Error initializing location:', error);
-      await setupLocation(); // Fallback to fresh location
-    }
-  };
-
-  const setupLocation = async () => {
-    try {
-      setLoadingLocation(true);
-      
-      Toast.show({
-        type: 'info',
-        text1: 'Loading location...',
-        text2: 'Please wait while we get your location'
-      });
-
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      setLocationPermission(status === 'granted');
-
-      if (status === 'granted') {
-        await getCurrentLocation();
-        startLocationWatching();
-        
-        // Save permission status
-        await AsyncStorage.setItem('locationPermission', status);
-      } else {
-        setLoadingLocation(false);
-        Alert.alert(
-          'Location Permission Required',
-          'Location access is needed to generate QR codes with location verification for secure attendance marking.',
-          [
-            { text: 'Cancel', style: 'cancel' },
-            { text: 'Grant Permission', onPress: () => setupLocation() }
-          ]
-        );
-      }
-    } catch (error) {
-      console.error('Location setup error:', error);
-      setLoadingLocation(false);
-      Toast.show({
-        type: 'error',
-        text1: 'Location setup failed',
-        text2: 'Please try again or check app permissions'
-      });
-    }
-  };
-
-  const getCurrentLocation = async () => {
-    try {
-      const location = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.High,
-        timeout: 15000, // Increased timeout
-      });
-      
-      // Add timestamp to location data
-      const locationWithTimestamp = {
-        ...location,
-        timestamp: Date.now()
-      };
-      
-      setTeacherLocation(locationWithTimestamp);
-      setLocationReady(true);
-      
-      // Save location to AsyncStorage
-      await AsyncStorage.setItem('teacherLocation', JSON.stringify(locationWithTimestamp));
-      
-      Toast.show({
-        type: 'success',
-        text1: 'Location acquired',
-        text2: `Accuracy: ${Math.round(location.coords.accuracy)}m`
-      });
-    } catch (error) {
-      console.error('Error getting location:', error);
-      Toast.show({
-        type: 'error',
-        text1: 'Failed to get location',
-        text2: 'Please ensure GPS is enabled and try again'
-      });
-      
-      // Retry after 3 seconds
-      setTimeout(() => {
-        getCurrentLocation();
-      }, 3000);
-    } finally {
-      setLoadingLocation(false);
-    }
-  };
-
-  const startLocationWatching = async () => {
-    try {
-      const subscription = await Location.watchPositionAsync(
-        {
-          accuracy: Location.Accuracy.High,
-          timeInterval: 30000,
-          distanceInterval: 10,
-        },
-        async (location) => {
-          const locationWithTimestamp = {
-            ...location,
-            timestamp: Date.now()
-          };
-          
-          setTeacherLocation(locationWithTimestamp);
-          
-          // Update saved location
-          await AsyncStorage.setItem('teacherLocation', JSON.stringify(locationWithTimestamp));
-          
-          if (!locationReady) {
-            setLocationReady(true);
-          }
-        }
-      );
-      setWatchId(subscription);
-    } catch (error) {
-      console.error('Error watching location:', error);
-    }
-  };
-  
-  const fetchQR = async () => {
-    // Don't proceed if location is not ready
-    if (!locationReady || !teacherLocation?.coords) {
-      console.log('Location not ready for QR generation');
-      return;
-    }
-
-    try {
-      setLoading(true);
-  
-      const info = await AsyncStorage.getItem("teacherInfo");
-      if (!info) throw new Error("No teacher info found in AsyncStorage");
-  
-      let teacher;
+  // Keep the QR code fresh while attendance is open
+  useEffect(() => {
+    if (!isOpen || !session?.sessionId) return undefined;
+    let active = true;
+    const refresh = async () => {
       try {
-        teacher = JSON.parse(info);
-      } catch (parseErr) {
-        throw new Error("Failed to parse teacher info: " + parseErr.message);
+        const { data } = await api.get(`/teachers/sessions/${session.sessionId}/qr`);
+        if (active) setQrValue(JSON.stringify({ sessionId: data.sessionId, code: data.code }));
+      } catch (error) {
+        if (active && error.response?.status === 410) {
+          setEndsAt(null); // closed from another phone
+          setQrValue(null);
+        }
       }
-  
-      const payload = {
-        teacherId: teacher.teacherId,
-        year: teacher.year,
-        subject: teacher.subject,
-        division,
-        teacherLocation: {
-          latitude: teacherLocation.coords.latitude,
-          longitude: teacherLocation.coords.longitude,
-          accuracy: teacherLocation.coords.accuracy,
-          timestamp: Date.now(),
-        },
-      };
-  
-      const res = await axios.post("/teachers/generate-qr", payload);
-  
-      if (!res?.data?.qrData) throw new Error("Invalid response from server: QR data missing");
-  
-      setQrData(res.data.qrData);
-  
-    } catch (err) {
-      // console.error("❌ QR Generation Error:", err.message || err);
-      Toast.show({
-        type: "error",
-        text1: "QR generation failed",
-        text2: err.message || "Unexpected error occurred"
-      });
-    } finally {
-      setLoading(false);
-    }
-  };
+    };
+    refresh();
+    const timer = setInterval(refresh, QR_REFRESH_MS);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [isOpen, session?.sessionId]);
 
-  const togglePresenty = async () => {
+  const start = async (newLecture) => {
     try {
-      setPresentyLoading(true);
-      const info = await AsyncStorage.getItem('teacherInfo');
-      const teacher = JSON.parse(info);
-
-      const res = await axios.post('/teachers/toggle-presenty', {
-        teacherId: teacher.teacherId,
-        active: !presentyActive,
-      });
-
-      setPresentyActive(res.data.presentyActive);
-      
-      // Clear any existing timer first
-      clearTimer();
-      
-      // Set timer for 10 minutes if activated
-      if (res.data.presentyActive) {
-        const tenMinutes = 600000; // 10 minutes
-        setTimeRemaining(tenMinutes);
-        startCountdownTimer(tenMinutes);
-      } else {
-        // Clear timer when deactivated
-        setTimeRemaining(null);
-      }
-
-      Toast.show({ type: 'success', text1: res.data.message });
-    } catch (err) {
-      console.error('Toggle presenty error:', err);
-      Toast.show({ type: 'error', text1: 'Failed to toggle presenty' });
+      setWorking('Getting your location...');
+      const location = await getLocation();
+      setWorking('Opening attendance...');
+      const { data } = await api.post('/teachers/sessions/start', { division, newLecture, location });
+      showSession(data.session);
+      Toast.show({ type: 'success', text1: `Attendance open for Div ${division}` });
+    } catch (error) {
+      Toast.show({ type: 'error', text1: errorMessage(error) });
     } finally {
-      setPresentyLoading(false);
+      setWorking('');
     }
   };
 
-  const handleLogout = async () => {
-    // Clear all timers before logout
-    clearTimer();
-    if (statusCheckIntervalRef.current) {
-      clearInterval(statusCheckIntervalRef.current);
+  const stop = async () => {
+    try {
+      setWorking('Closing attendance...');
+      await api.post('/teachers/sessions/stop', { division });
+      setEndsAt(null);
+      setQrValue(null);
+      Toast.show({ type: 'success', text1: 'Attendance closed' });
+    } catch (error) {
+      Toast.show({ type: 'error', text1: errorMessage(error) });
+    } finally {
+      setWorking('');
     }
-    
-    // Clear all stored data including location
-    await AsyncStorage.removeItem('teacherToken');
-    await AsyncStorage.removeItem('teacherInfo');
-    await AsyncStorage.removeItem('teacherLocation');
-    await AsyncStorage.removeItem('locationPermission');
-    
-    Toast.show({ type: 'success', text1: 'Logged out successfully' });
-    navigation.replace('Auth');
   };
 
-  const formatTimeRemaining = (milliseconds) => {
-    const minutes = Math.floor(milliseconds / 60000);
-    const seconds = Math.floor((milliseconds % 60000) / 1000);
-    return `${minutes}:${seconds.toString().padStart(2, '0')}`;
+  const handlePresenty = () => {
+    if (isOpen) return stop();
+    if (!session) return start(false);
+    return Alert.alert('Open attendance', `You already took attendance for Div ${division} today.`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Same lecture', onPress: () => start(false) },
+      { text: 'New lecture', onPress: () => start(true) },
+    ]);
   };
 
-  const retryLocation = () => {
-    setLocationReady(false);
-    setupLocation();
+  const formatTime = (ms) => {
+    const seconds = Math.ceil(ms / 1000);
+    return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
   };
 
   return (
@@ -489,10 +170,10 @@ export default function TeacherQR() {
             repeatSpacer={50}
             marqueeDelay={1000}
           >
-            {techername.toUpperCase() || 'QR'} - {qrData?.subject.toUpperCase() || '' || 'Subject'} - {qrData?.year}
+            {[teacher?.name, teacher?.subject, teacher?.year].filter(Boolean).join(' - ').toUpperCase()}
           </TextTicker>
 
-          <TouchableOpacity style={styles.logOutBtn} onPress={handleLogout}>
+          <TouchableOpacity style={styles.logOutBtn} onPress={confirmLogout}>
             <Text style={styles.logout}>Logout</Text>
           </TouchableOpacity>
         </View>
@@ -507,6 +188,7 @@ export default function TeacherQR() {
                 division === div ? styles.active : styles.inactive
               ]}
               onPress={() => setDivision(div)}
+              disabled={Boolean(working)}
             >
               <Text style={{
                 color: division === div ? '#fff' : '#64748b',
@@ -518,75 +200,49 @@ export default function TeacherQR() {
           ))}
         </View>
 
-        {/* QR Display */}
         <View style={{ marginTop: 40, alignItems: 'center' }}>
-          {loadingLocation ? (
+          {loading || working ? (
             <View style={styles.loadingContainer}>
               <ActivityIndicator size="large" color="#fff" />
-              <Text style={styles.loadingText}>Loading location...</Text>
-              <Text style={styles.subLoadingText}>Please ensure GPS is enabled</Text>
+              <Text style={styles.loadingText}>{working || 'Loading...'}</Text>
             </View>
-          ) : !locationReady ? (
+          ) : loadError ? (
             <View style={styles.loadingContainer}>
-              <Text style={styles.errorText}>Location not available</Text>
-              <TouchableOpacity style={styles.retryBtn} onPress={retryLocation}>
-                <Text style={styles.retryBtnText}>Retry Location</Text>
+              <Text style={styles.errorText}>{loadError}</Text>
+              <TouchableOpacity style={styles.retryBtn} onPress={loadSession}>
+                <Text style={styles.retryBtnText}>Try Again</Text>
               </TouchableOpacity>
             </View>
-          ) : loading ? (
-            <View style={styles.loadingContainer}>
-              <ActivityIndicator size="large" color="#fff" />
-              <Text style={styles.loadingText}>Generating QR Code...</Text>
-            </View>
-          ) : qrData ? (
+          ) : (
             <>
-              <QRCode
-                value={JSON.stringify({
-                  sessionId: qrData._id,
-                  division: qrData.division,
-                  date: qrData.date,
-                  year: qrData.year
-                })}
-                size={250}
-              />
+              {isOpen && (qrValue ? (
+                <QRCode value={qrValue} size={250} quietZone={10} />
+              ) : (
+                <ActivityIndicator size="large" color="#fff" style={{ height: 250 }} />
+              ))}
               <Text style={styles.qrLabel}>
-                QR for {qrData.subject} - Div {qrData.division}
+                {isOpen
+                  ? `QR for ${session.subject} - Div ${division}`
+                  : `Attendance is closed for Div ${division}`}
               </Text>
-              {/* Location status indicator */}
-              <View style={styles.locationStatus}>
-                <Text style={styles.locationStatusText}>
-                  📍 Location: {locationReady ? 'Ready' : 'Loading...'}
-                </Text>
-                {teacherLocation && (
-                  <Text style={styles.locationAccuracy}>
-                    Accuracy: ~{Math.round(teacherLocation.coords?.accuracy || 0)}m
-                  </Text>
-                )}
-              </View>
-              
+
               <View style={styles.PresntyDiv}>
                 <TouchableOpacity
                   style={[
                     styles.presentyBtn,
-                    presentyActive ? styles.presentyActive : styles.presentyInactive,
+                    isOpen ? styles.presentyActive : styles.presentyInactive,
                   ]}
-                  onPress={togglePresenty}
-                  disabled={presentyLoading}
+                  onPress={handlePresenty}
                 >
-                  {presentyLoading ? (
-                    <ActivityIndicator color="white" />
-                  ) : (
-                    <Text style={styles.presentyText}>
-                      {presentyActive ? "Disable Presenty" : "Set Presenty Active"}
-                    </Text>
-                  )}
+                  <Text style={styles.presentyText}>
+                    {isOpen ? 'Disable Presenty' : 'Set Presenty Active'}
+                  </Text>
                 </TouchableOpacity>
 
-                {/* Timer Display */}
-                {presentyActive && timeRemaining && (
+                {isOpen && (
                   <View style={styles.timerContainer}>
                     <Text style={styles.timerText}>
-                      Time remaining: {formatTimeRemaining(timeRemaining)}
+                      Time remaining: {formatTime(remaining)}
                     </Text>
                   </View>
                 )}
@@ -600,13 +256,6 @@ export default function TeacherQR() {
                 </TouchableOpacity>
               </View>
             </>
-          ) : (
-            <View style={styles.loadingContainer}>
-              <Text style={styles.errorText}>Failed to generate QR</Text>
-              <TouchableOpacity style={styles.retryBtn} onPress={fetchQR}>
-                <Text style={styles.retryBtnText}>Retry QR Generation</Text>
-              </TouchableOpacity>
-            </View>
           )}
         </View>
 

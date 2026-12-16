@@ -3,7 +3,7 @@
     "name": "Developed by Asif",
     "slug": "attendencemonitor",
     "owner": "asif-shaikh-dev",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "orientation": "portrait",
     "icon": "./assets/logo.png",
     "userInterfaceStyle": "light",
@@ -23,7 +23,7 @@
       },
       "package": "com.asifshaikhdev.attendencemonitor"
     },
-    "runtimeVersion": "1.0.0",
+    "runtimeVersion": "1.1.0",
     "updates": {
       "url": "https://u.expo.dev/34a876c0-ecad-41dc-ad97-06ee0cd6b81e",
       "requestHeaders": {
@@ -38,14 +38,18 @@
     },
     "plugins": [
       [
-        
-          "expo-camera",
-          {
-            "cameraPermission": "Allow $(PRODUCT_NAME) to access your camera",
-            "microphonePermission": "Allow $(PRODUCT_NAME) to access your microphone",
-            "recordAudioAndroid": true
-          }
-        
+        "expo-camera",
+        {
+          "cameraPermission": "Allow $(PRODUCT_NAME) to access your camera",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "Allow $(PRODUCT_NAME) to check that you are in class"
+        }
       ]
     ]
   }

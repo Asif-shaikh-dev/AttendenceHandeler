@@ -32,17 +32,14 @@ export default function EnhancedSecureFaceRegistrationScreen() {
   const pulseAnimation = usePulseAnimation();
   const { fadeAnimation, fadeIn } = useFadeIn();
   const camera = useCameraControls();
-  const { student, hasFaceRegistered, setHasFaceRegistered, checkingRegistration } =
-    useStudentRegistration();
+  const faceStatus = useStudentRegistration();
 
   const registration = useFaceRegistration({
     cameraRef: camera.cameraRef,
     facing: camera.facing,
     remountCamera: camera.remountCamera,
-    student,
-    setHasFaceRegistered,
     fadeIn,
-    onRegistered: () => navigation.replace("Auth"),
+    onRegistered: () => navigation.goBack(),
   });
 
   if (!permission) {
@@ -68,13 +65,13 @@ export default function EnhancedSecureFaceRegistrationScreen() {
           <View style={styles.header}>
             <Text style={styles.title}>Secure Face Registration</Text>
             <Text style={styles.subtitle}>
-              {hasFaceRegistered
-                ? "Update your face registration"
+              {faceStatus === "registered"
+                ? "To change it, ask your teacher to reset it first"
                 : "Register your face for attendance"}
             </Text>
           </View>
 
-          <StatusBadge checking={checkingRegistration} hasFaceRegistered={hasFaceRegistered} />
+          <StatusBadge status={faceStatus} />
 
           {registration.capturedImage ? (
             <CapturedPreview
@@ -82,15 +79,12 @@ export default function EnhancedSecureFaceRegistrationScreen() {
               fadeAnimation={fadeAnimation}
               isProcessing={registration.isProcessing}
               processingStep={registration.processingStep}
-              qualityScore={registration.qualityScore}
               validationResult={registration.validationResult}
-              duplicateCheckResult={registration.duplicateCheckResult}
-              hasFaceRegistered={hasFaceRegistered}
               onRetake={registration.restartCamera}
               onRegister={registration.registerFaceWithBackend}
             />
           ) : (
-            <View style={styles.cameraSection}>
+            faceStatus !== "registered" && <View style={styles.cameraSection}>
               <CameraPreview
                 cameraRef={camera.cameraRef}
                 cameraKey={camera.cameraKey}

@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useState } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
 import AnimatedBubbles from '../components/AnimatedBubbles';
 import {
@@ -6,65 +6,23 @@ import {
   StyleSheet, SafeAreaView, KeyboardAvoidingView, Platform, ActivityIndicator,
   ScrollView
 } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import axios from '../config/api';
+import api, { errorMessage } from '../config/api';
+import { setSession } from '../utils/session';
 import Toast from 'react-native-toast-message';
 import { Picker } from '@react-native-picker/picker';
 import { useNavigation } from '@react-navigation/native';
-import { Animated } from 'react-native';
-import * as Application from 'expo-application';
-import * as Device from 'expo-device';
-import { THEME, getIconColor, getCardBackground, getBorderColor } from '../theme/theme2';
+import { THEME, getCardBackground } from '../theme/theme2';
 import { Ionicons } from '@expo/vector-icons';
 
 export default function AuthScreen() {
   const navigation = useNavigation();
-  const [blocked, setBlocked] = useState(false);
-  const [blockTime, setBlockTime] = useState(null);
   const [loading, setLoading] = useState(false);
-  const widthAnim = useRef(new Animated.Value(270)).current;
-  const [isFocused, setIsFocused] = useState(false);
-  const nameWidth = useRef(new Animated.Value(260)).current;
-  const rollWidth = useRef(new Animated.Value(260)).current;
-  const emailWidth = useRef(new Animated.Value(260)).current;
-  const passwordWidth = useRef(new Animated.Value(260)).current;
   const [showPassword, setShowPassword] = useState(false);
   
-  const getDeviceId = async () => {
-    try {
-      let deviceId = await AsyncStorage.getItem('deviceId');
-      
-      if (!deviceId) {
-        const androidId = await Application.getAndroidId();
-        const installationId = Application.getInstallationIdAsync ? 
-          await Application.getInstallationIdAsync() : null;
-        
-        deviceId = androidId || installationId || 
-          `${Device.modelName}-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
-        
-        await AsyncStorage.setItem('deviceId', deviceId);
-      }
-      
-      return deviceId;
-    } catch (error) {
-      console.error('Error getting device ID:', error);
-      return `fallback-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`;
-    }
-  };
-
-  const getDeviceInfo = () => ({
-    deviceName: Device.deviceName,
-    platform: Device.osName,
-    osVersion: Device.osVersion,
-    modelName: Device.modelName,
-    brand: Device.brand,
-    appVersion: Application.nativeApplicationVersion
-  });
-
   const [isRegister, setIsRegister] = useState(false);
   const [form, setForm] = useState({
     name: '', email: '', password: '',
-    department: '', division: '', class: '', rollNo: ''
+    department: '', division: '', year: '', rollNo: ''
   });
 
   const handleChange = (field, value) => {
@@ -75,69 +33,23 @@ export default function AuthScreen() {
     Toast.show({ type, text1: msg, position: 'top' });
   };
 
-  useEffect(() => {
-    const checkBlock = async () => {
-      const blockedUntil = await AsyncStorage.getItem('blockedUntil');
-
-      if (blockedUntil && Date.now() < parseInt(blockedUntil)) {
-        const mins = Math.ceil((parseInt(blockedUntil) - Date.now()) / 60000);
-        setBlocked(true);
-        setBlockTime(mins);
-
-        setTimeout(() => {
-          setBlocked(false);
-          setBlockTime(null);
-        }, parseInt(blockedUntil) - Date.now());
-      } else {
-        await AsyncStorage.removeItem('blockedUntil');
-      }
-    };
-
-    checkBlock();
-  }, []);
-
   const handleSubmit = async () => {
     if (!form.email || !form.password || (isRegister && (!form.name || !form.year || !form.department || !form.division || !form.rollNo))) {
       return showToast('error', 'Please fill all fields');
     }
     setLoading(true);
     try {
-      const deviceId = await getDeviceId();
-      const deviceInfo = getDeviceInfo();
       if (isRegister) {
-        await axios.post('/students/register',{
-          ...form,
-          deviceId,
-          deviceInfo,
-        });
+        await api.post('/students/register', form);
         showToast('success', 'Registered! Now login');
         setIsRegister(false);
       } else {
-        const deviceId = await getDeviceId();
-        const deviceInfo = getDeviceInfo();
-        const res = await axios.post('/students/login', {
-          email: form.email,
-          password: form.password,
-          deviceId,
-          deviceInfo,
-        });
-
-        const blockedUntil = await AsyncStorage.getItem('blockedUntil');
-        if (blockedUntil && Date.now() < parseInt(blockedUntil)) {
-          const mins = Math.ceil((parseInt(blockedUntil) - Date.now()) / 60000);
-          showToast('error', `Blocked. Try again in ${mins} minute(s)`);
-          return;
-        }
-
-        await AsyncStorage.setItem('token', res.data.token);
-        await AsyncStorage.setItem('studentId', res.data.student._id);
-
-        showToast('success', 'Login successful');
+        const { data } = await api.post('/students/login', { email: form.email, password: form.password });
+        setSession({ role: 'student', token: data.token, user: data.student });
         navigation.replace('SelectClass');
       }
     } catch (err) {
-      const msg = err?.response?.data?.message || 'Error occurred';
-      showToast('error', msg);
+      showToast('error', errorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -161,50 +73,40 @@ export default function AuthScreen() {
             contentContainerStyle={styles.container}
             keyboardShouldPersistTaps="handled"
           >
-            {blocked && (
-              <View style={styles.warningBox}>
-                <Text style={styles.blockText}>Attendance marked.</Text>
-                <Text style={styles.blockText}>Please wait {blockTime} minute(s).</Text>
-              </View>
-            )}
-
             <TouchableOpacity
               style={styles.teacherBtn}
-              onPress={() => !blocked && navigation.navigate('TeacherLogin')}
-              disabled={blocked || loading}
+              onPress={() => navigation.navigate('TeacherLogin')}
+              disabled={loading}
             >
-              <Text style={[{ color: THEME.textColor }, blocked && { opacity: 0.5, color: 'red' }]}>Teacher?</Text>
+              <Text style={{ color: THEME.textColor }}>Teacher?</Text>
             </TouchableOpacity>
 
             <Text style={styles.heading}>{isRegister ? 'Register' : 'Login'}</Text>
             {isRegister && (
-              <Animated.View style={{ width: nameWidth }}>
+              <View style={styles.field}>
                 <TextInput
-                  editable={!blocked}
                   style={styles.input}
                   placeholder="Name"
                   placeholderTextColor={THEME.textTertiary}
                   onChangeText={(text) => handleChange('name', text)}
                 />
-              </Animated.View>
+              </View>
             )}
-            <Animated.View style={{ width: emailWidth }}>
+            <View style={styles.field}>
               <TextInput
                 style={styles.input}
-                editable={!blocked}
                 placeholder="Email"
                 placeholderTextColor={THEME.textTertiary}
                 keyboardType="email-address"
                 autoCapitalize="none"
                 onChangeText={(text) => handleChange('email', text)}
               />
-            </Animated.View>
+            </View>
 
-            <Animated.View style={{ width: passwordWidth }}>
+            <View style={styles.field}>
               <View style={styles.passwordContainer}>
                 <TextInput
                   style={styles.passwordInput}
-                  editable={!blocked}
                   placeholder="Password"
                   placeholderTextColor={THEME.textTertiary}
                   secureTextEntry={!showPassword}
@@ -220,26 +122,24 @@ export default function AuthScreen() {
                   />
                 </TouchableOpacity>
               </View>
-            </Animated.View>
+            </View>
 
             {isRegister && (
               <>
-                <Animated.View style={{ width: rollWidth }}>
+                <View style={styles.field}>
                   <TextInput
-                    editable={!blocked}
                     style={styles.input}
                     placeholder="Roll No"
                     placeholderTextColor={THEME.textTertiary}
                     onChangeText={(text) => handleChange('rollNo', text)}
                     keyboardType="numeric"
                   />
-                </Animated.View>
+                </View>
 
                 <View style={styles.dropdownContainer}>
                   <Picker
                     selectedValue={form.year}
                     onValueChange={(value) => handleChange('year', value)}
-                    enabled={!blocked}
                     style={{ color: THEME.textColor }}
                   >
                     <Picker.Item label="Select Year" value="" />
@@ -253,7 +153,6 @@ export default function AuthScreen() {
                   <Picker
                     selectedValue={form.department}
                     onValueChange={(value) => handleChange('department', value)}
-                    enabled={!blocked}
                     style={{ color: THEME.textColor }}
                   >
                     <Picker.Item label="Select Department" value="" />
@@ -267,7 +166,6 @@ export default function AuthScreen() {
                   <Picker
                     selectedValue={form.division}
                     onValueChange={(value) => handleChange('division', value)}
-                    enabled={!blocked}
                     style={{ color: THEME.textColor }}
                   >
                     <Picker.Item label="Select Division" value="" />
@@ -278,11 +176,11 @@ export default function AuthScreen() {
               </>
             )}
 
-            <TouchableOpacity style={[styles.btn, blocked && { opacity: 0.5 }]} onPress={handleSubmit} disabled={blocked || loading}>
+            <TouchableOpacity style={styles.btn} onPress={handleSubmit} disabled={loading}>
               {loading ? <ActivityIndicator color="green" /> : <Text style={styles.btnText}>{isRegister ? 'Register' : 'Login'}</Text>}
             </TouchableOpacity>
 
-            <TouchableOpacity onPress={() => setIsRegister(!isRegister)} disabled={blocked || loading}>
+            <TouchableOpacity onPress={() => setIsRegister(!isRegister)} disabled={loading}>
               <Text style={{ color: THEME.textSecondary, marginTop: 10 }}>
                 {isRegister ? 'Already have an account? Login' : 'New here? Register'}
               </Text>
@@ -352,20 +250,8 @@ const styles = StyleSheet.create({
     right: 20,
     zIndex: 99,
   },
-  warningBox: {
-    backgroundColor: '#fff2f2',
-    borderWidth: 1,
-    borderColor: 'red',
-    borderRadius: 10,
-    padding: 15,
-    marginBottom: 20,
-    width: '90%',
-    alignItems: 'center',
-  },
-  blockText: {
-    color: 'red',
-    fontSize: 16,
-    fontWeight: 'bold',
+  field: {
+    width: 260,
   },
   dropdownContainer: {
     backgroundColor: getCardBackground(0.2),

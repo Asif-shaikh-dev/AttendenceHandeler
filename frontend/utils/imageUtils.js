@@ -1,17 +1,24 @@
-import * as ImageManipulator from "expo-image-manipulator";
+import * as ImageManipulator from 'expo-image-manipulator';
 
-// "data:image/jpeg;base64,AAAA" -> "AAAA"
-export const stripDataPrefix = (b64) =>
-  b64 && b64.includes(",") ? b64.split(",")[1] : b64;
+const MAX_SIDE = 1280;
 
-// "AAAA" -> "data:image/jpeg;base64,AAAA"
-export const withJpegPrefix = (b64) =>
-  `data:image/jpeg;base64,${stripDataPrefix(b64)}`;
+// Takes a photo for the face service. Registration and attendance both use this,
+// so the two photos are always prepared in the same way.
+export const captureFacePhoto = async (cameraRef, facing) => {
+  const photo = await cameraRef.current.takePictureAsync({ quality: 0.9, exif: false });
 
-// Front camera photos come out mirrored; flip them back.
-export const flipHorizontal = (uri) =>
-  ImageManipulator.manipulateAsync(
-    uri,
-    [{ flip: ImageManipulator.FlipType.Horizontal }],
-    { compress: 0.8, format: ImageManipulator.SaveFormat.JPEG, base64: true }
-  );
+  const actions = [];
+  // Front camera photos come out mirrored; flip them back.
+  if (facing === 'front') actions.push({ flip: ImageManipulator.FlipType.Horizontal });
+  if (Math.max(photo.width, photo.height) > MAX_SIDE) {
+    actions.push({ resize: photo.height >= photo.width ? { height: MAX_SIDE } : { width: MAX_SIDE } });
+  }
+
+  const result = await ImageManipulator.manipulateAsync(photo.uri, actions, {
+    compress: 0.85,
+    format: ImageManipulator.SaveFormat.JPEG,
+    base64: true,
+  });
+  if (!result.base64) throw new Error('Could not read the photo');
+  return result;
+};

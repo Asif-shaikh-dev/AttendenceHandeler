@@ -1,44 +1,18 @@
 const mongoose = require("mongoose");
 
 const studentSchema = new mongoose.Schema({
-  name: String,
-  email: String,
-  password: String,
-  department: String,
-  year: String,
-  rollNo: String,
-  division: String,
-  admissionYear: String, // Add this if not present
+  name: { type: String, required: true },
+  email: { type: String, required: true },
+  password: { type: String, required: true, select: false },
+  department: { type: String, required: true },
+  year: { type: String, required: true },
+  division: { type: String, required: true },
+  rollNo: { type: String, required: true },
+  admissionYear: String,
   lastScanAt: Date,
-  deviceId: {
-    type: String,
- 
-  },
-  deviceInfo: {
-    deviceName: String,
-    platform: String,
-    osVersion: String,
-    appVersion: String,
-    registeredAt: { type: Date, default: Date.now }
-  },
-  isDeviceVerified: {
-    type: Boolean,
-    default: true
-  },
-  // NEW ATTENDANCE TRACKING FIELDS
-  attendanceStats: {
-    totalClasses: { type: Number, default: 0 },
-    attendedClasses: { type: Number, default: 0 },
-    attendancePercentage: { type: Number, default: 0 }
-  },
-  // Subject-wise attendance tracking
-  subjectAttendance: [{
-    subject: String,
-    totalClasses: { type: Number, default: 0 },
-    attendedClasses: { type: Number, default: 0 },
-    percentage: { type: Number, default: 0 },
-    isDefaulter: { type: Boolean, default: false }
-  }]
 });
+
+studentSchema.index({ email: 1 }, { unique: true });
+studentSchema.index({ department: 1, year: 1, division: 1, rollNo: 1 }, { unique: true });
 
 module.exports = mongoose.model("AttendStudent", studentSchema);

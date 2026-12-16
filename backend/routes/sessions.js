@@ -1,53 +1,35 @@
 const express = require("express");
-const router = express.Router();
+const { requireAuth } = require("../middleware/auth");
 const AttendSession = require("../models/AttendSession");
+const AttendStudent = require("../models/AttendStudent");
 const AttendTeacher = require("../models/AttendTeacher");
+const HttpError = require("../utils/httpError");
 
-// ✅ GET /sessions/active
-router.get("/active", async (req, res) => {
-   
-  try {
-    const { year, division, department } = req.query;
-    if (!year || !division || !department) {
-        console.log('year and division are required', year, division)
-      return res.status(400).json({ message: "year and division are required" });
-    }
+const router = express.Router();
 
-    // Get today’s date in YYYY-MM-DD
-    const today = new Date().toISOString().slice(0, 10);
+// Open sessions for the logged-in student's own class.
+router.get("/active", requireAuth("student"), async (req, res) => {
+  const student = await AttendStudent.findById(req.user.id);
+  if (!student) throw new HttpError(401, "Account not found. Please log in again");
 
-    // Find sessions for today
-    // console.log('Fetching active sessions for today', today, 'year', year, 'division', division, 'department', department)
-    const sessions = await AttendSession.find({ year:year, division:division, date: today });
-    if (!sessions.length) {
-        console.log('No sessions found for today', today, 'year', year, 'division', division)
-      return res.json([]); // No classes today
-    }
-    // console.log('sessions found', sessions)
-    const results = [];
+  const sessions = await AttendSession.find({
+    department: student.department,
+    year: student.year,
+    division: student.division,
+    isOpen: true,
+    closesAt: { $gt: new Date() },
+  }).lean();
+  const teachers = await AttendTeacher.find({ teacherId: { $in: sessions.map((s) => s.teacherId) } })
+    .select("teacherId name").lean();
+  const names = new Map(teachers.map((t) => [t.teacherId, t.name]));
 
-    for (const session of sessions) {
-      const teacher = await AttendTeacher.findOne({ teacherId: session.teacherId });
-      
-      if (teacher && teacher.presentyActive) {
-        results.push({
-          sessionId: session._id,
-          teacherName: teacher.name,
-          subject: session.subject,
-          year: session.year,
-          division: session.division,
-          department: department, // from student side
-          date: session.date
-        });
-      }
-    //   console.log('teacher', teacher, 'session', session, 'results', results)
-    }
-    // console.log('results', results)
-    res.json(results);
-  } catch (err) {
-    console.error("Error fetching active sessions:", err);
-    res.status(500).json({ message: "Server error" });
-  }
+  res.json(sessions.map((s) => ({
+    sessionId: s._id,
+    teacherName: names.get(s.teacherId) || "",
+    subject: s.subject,
+    date: s.date,
+    remainingMs: Math.max(0, s.closesAt - Date.now()),
+  })));
 });
 
 module.exports = router;

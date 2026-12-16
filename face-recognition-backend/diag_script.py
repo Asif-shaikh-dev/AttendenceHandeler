@@ -4,8 +4,12 @@ Quick Diagnostic Script - Find Performance Bottleneck
 import requests
 import time
 import base64
+import os
+from dotenv import load_dotenv
 from concurrent.futures import ThreadPoolExecutor
 
+load_dotenv()
+HEADERS = {"X-Internal-Key": os.environ.get("INTERNAL_KEY", "")}
 IMAGE_PATH = "2.jpg"
 STUDENT_ID = "69380eacf4c8590c6a90dd4f"
 
@@ -25,7 +29,7 @@ def test_server(url, name, image_b64):
     # Test 1: Single request
     start = time.time()
     try:
-        resp = requests.post(url, json=payload, timeout=30)
+        resp = requests.post(url, json=payload, headers=HEADERS, timeout=30)
         single_time = time.time() - start
         print(f"✅ Single request: {single_time:.2f}s - {resp.status_code}")
     except Exception as e:
@@ -36,7 +40,7 @@ def test_server(url, name, image_b64):
     def make_request():
         start = time.time()
         try:
-            resp = requests.post(url, json=payload, timeout=30)
+            resp = requests.post(url, json=payload, headers=HEADERS, timeout=30)
             return time.time() - start, resp.status_code
         except Exception as e:
             return None, str(e)
@@ -77,6 +81,7 @@ def check_nginx_distribution(image_b64):
             resp = requests.post(
                 nginx_url,
                 json={"imageData": image_b64, "studentId": STUDENT_ID},
+                headers=HEADERS,
                 timeout=30
             )
             elapsed = time.time() - start

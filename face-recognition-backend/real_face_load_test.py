@@ -7,7 +7,10 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import statistics
 import base64
-import json
+import os
+from dotenv import load_dotenv
+
+load_dotenv()
 
 # ============================================================================
 # CONFIGURATION
@@ -39,7 +42,7 @@ def single_verification_request(image_base64, student_id):
         response = requests.post(
             API_URL,
             json=payload,
-            headers={'Content-Type': 'application/json'},
+            headers={'X-Internal-Key': os.environ.get('INTERNAL_KEY', '')},
             timeout=30
         )
         

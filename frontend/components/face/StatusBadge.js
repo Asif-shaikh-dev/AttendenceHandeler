@@ -3,11 +3,17 @@ import { View, Text, StyleSheet, ActivityIndicator } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { THEME, getIconColor, getCardBackground } from "../../theme/theme2";
 
-// Shows "Checking..." / "Face Registered" / "No Face Registered"
-export default function StatusBadge({ checking, hasFaceRegistered }) {
+const LABELS = {
+  registered: "Face Registered",
+  missing: "No Face Registered",
+  unknown: "Could not check registration",
+};
+
+export default function StatusBadge({ status }) {
+  const registered = status === "registered";
   return (
     <View style={styles.statusContainer}>
-      {checking ? (
+      {status === "checking" ? (
         <View style={[styles.statusIndicator, styles.statusLoading]}>
           <ActivityIndicator size="small" color={getIconColor()} />
           <Text style={styles.statusText}>Checking registration status...</Text>
@@ -16,16 +22,16 @@ export default function StatusBadge({ checking, hasFaceRegistered }) {
         <View
           style={[
             styles.statusIndicator,
-            hasFaceRegistered ? styles.statusWarning : styles.statusInfo,
+            registered ? styles.statusWarning : styles.statusInfo,
           ]}
         >
           <Ionicons
-            name={hasFaceRegistered ? "refresh" : "person-add"}
+            name={registered ? "shield-checkmark" : "person-add"}
             size={16}
             color={getIconColor()}
           />
           <Text style={styles.statusText}>
-            {hasFaceRegistered ? "Face Registered - Can Update" : "No Face Registered"}
+            {LABELS[status]}
           </Text>
         </View>
       )}

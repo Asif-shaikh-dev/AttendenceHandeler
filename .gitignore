@@ -1,0 +1,16 @@
+# secrets
+.env
+.env.*
+!.env.example
+Nginix/GrockAPI.txt
+
+# dependencies and build output
+node_modules/
+__pycache__/
+*.pyc
+frontend/dist/
+frontend/.expo/
+
+# personal data
+*.xlsx
+face-recognition-backend/*.jpg

@@ -1,147 +1,105 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useState } from 'react';
 import {
   View, Text, StyleSheet, ScrollView, TouchableOpacity,
-  ActivityIndicator, SafeAreaView, Button, Platform, StatusBar
+  ActivityIndicator, SafeAreaView, Platform, StatusBar, Alert
 } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import AnimatedBubbles from '../components/AnimatedBubbles';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import axios from '../config/api';
 import Toast from 'react-native-toast-message';
 import * as Sharing from 'expo-sharing';
 import * as FileSystem from 'expo-file-system/legacy';
-import { BackHandler } from 'react-native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
+import api, { errorMessage } from '../config/api';
 
-import { useNavigation } from '@react-navigation/native';
-import TextTicker from 'react-native-text-ticker';
-import { File, Directory } from 'expo-file-system';
+const RANGES = [
+  { label: '30 days', days: 30 },
+  { label: '6 months', days: 182 },
+  { label: '1 year', days: 365 },
+];
+
+const twoDigits = (n) => String(n).padStart(2, '0');
+const toDay = (date) =>
+  [date.getFullYear(), twoDigits(date.getMonth() + 1), twoDigits(date.getDate())].join('-');
+
+// Two lectures can be on the same day, so the time is shown too.
+const lectureLabel = (session) => {
+  const opened = new Date(session.openedAt);
+  return `${session.date} ${twoDigits(opened.getHours())}:${twoDigits(opened.getMinutes())}`;
+};
+
+const escapeHtml = (value) =>
+  String(value ?? '').replace(/[&<>"']/g, (c) =>
+    ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 export default function TeacherHistoryScreen() {
-  const [loading, setLoading] = useState(false);
-  const [history, setHistory] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [history, setHistory] = useState([]); // newest first
+  const [defaulters, setDefaulters] = useState([]);
   const [division, setDivision] = useState('A');
+  const [days, setDays] = useState(30);
   const [printMode, setPrintMode] = useState(false);
   const [defaultersMode, setDefaultersMode] = useState(false);
   const [visibleStudentCounts, setVisibleStudentCounts] = useState({});
-  const [teacherName, setTeacherName] = useState('');
   const navigation = useNavigation();
-
-
-
-  useEffect(() => {
-    const backAction = () => {
-      navigation.navigate('TeacherQR'); // Go to specific page
-      return true; // Prevent default back behavior
-    };
-  
-    const backHandler = BackHandler.addEventListener(
-      'hardwareBackPress',
-      backAction
-    );
-  
-    return () => backHandler.remove(); // Cleanup
-  }, []);
-  
-
-
+  const oldestFirst = [...history].reverse();
+  const students = history[0]?.students || []; // every lecture has the full class list
 
   const handleSessionScroll = (e, idx, totalStudents) => {
     const { layoutMeasurement, contentOffset, contentSize } = e.nativeEvent;
     const isCloseToBottom =
       layoutMeasurement.height + contentOffset.y >= contentSize.height - 20;
 
-    if (isCloseToBottom && visibleStudentCounts[idx] < totalStudents) {
+    if (isCloseToBottom && (visibleStudentCounts[idx] || 20) < totalStudents) {
       setVisibleStudentCounts(prev => ({
         ...prev,
-        [idx]: Math.min(prev[idx] + 20, totalStudents), // load next 20
+        [idx]: Math.min((prev[idx] || 20) + 20, totalStudents), // load next 20
       }));
     }
   };
 
-  const fetchHistory = async () => {
-    setLoading(true);
-    try {
-      // Step 1: get teacher info
-      const info = await AsyncStorage.getItem('teacherInfo');
-      if (!info) {
-        return Toast.show({ type: 'error', text1: 'Please login again (teacher info missing)' });
-      }
-      const teacher = JSON.parse(info);
-      setTeacherName(teacher.name);
+  useFocusEffect(
+    useCallback(() => {
+      let active = true;
+      const from = new Date();
+      from.setDate(from.getDate() - days);
+      setLoading(true);
+      api.get('/teachers/history', { params: { division, from: toDay(from), to: toDay(new Date()) } })
+        .then(({ data }) => {
+          if (!active) return;
+          setHistory(data.history);
+          setDefaulters(data.defaulters);
+          setVisibleStudentCounts({});
+        })
+        .catch((error) => {
+          if (!active) return;
+          setHistory([]);
+          setDefaulters([]);
+          Toast.show({ type: 'error', text1: errorMessage(error) });
+        })
+        .finally(() => active && setLoading(false));
+      return () => { active = false; };
+    }, [division, days])
+  );
 
-      let rawHistory = [];
-      try {
-        // Step 2: fetch teacher's history
-        const res = await axios.get(
-          `/teachers/history/${teacher.teacherId}?division=${division}&year=${teacher.year}`
-        );
-        rawHistory = res.data.history || [];
-      } catch (err) {
-        console.error("Error fetching history:", err);
-        return Toast.show({ type: 'error', text1: 'Failed to fetch teacher history' });
-      }
-
-      let templateStudents = [];
-      try {
-        // Step 3: fetch student template
-        const templateRes = await axios.get(
-          `/students/template?division=${division}&year=${teacher.year}`
-        );
-        templateStudents = templateRes?.data?.students || [];
-      } catch (err) {
-        console.error("Error fetching student template:", err);
-        return Toast.show({ type: 'error', text1: 'Failed to fetch student template' });
-      }
-
-      // Step 4: merge history + template
-      try {
-        const mergedHistory = rawHistory.map(session => {
-          const presentRollNos = session.students.map(s => s.rollNo.toString());
-          const missingStudents = templateStudents.filter(
-            tmpl => !presentRollNos.includes(tmpl.rollNo.toString())
-          );
-          const extraAbsent = missingStudents.map(ms => ({
-            name: ms.name,
-            rollNo: ms.rollNo,
-            status: 'A',
-          }));
-          const fullStudentList = [...session.students, ...extraAbsent].sort(
-            (a, b) => parseInt(a.rollNo.toString()) - parseInt(b.rollNo.toString())
-          );
-
-          return {
-            ...session,
-            students: fullStudentList,
-            presentCount: fullStudentList.filter(s => s.status === 'P').length,
-            total: fullStudentList.length,
-            subject: session.subject || 'Unknown',
-          };
-        });
-
-        setHistory(mergedHistory);
-
-        // Step 5: initialize visible counts
-        const initialCounts = {};
-        mergedHistory.forEach((session, idx) => {
-          initialCounts[idx] = 20; // Start with 20 students per session
-        });
-        setVisibleStudentCounts(initialCounts);
-
-      } catch (err) {
-        console.error("Error merging history:", err);
-        Toast.show({ type: 'error', text1: 'Failed to process history data' });
-      }
-
-    } catch (err) {
-      console.error("Unexpected error:", err);
-      Toast.show({ type: 'error', text1: 'Unexpected error while loading history' });
-    } finally {
-      setLoading(false);
-    }
+  const askResetFace = (student) => {
+    Alert.alert(
+      'Reset face?',
+      `${student.name} (Roll ${student.rollNo}) will have to register their face again. Check who they are first.`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Reset',
+          style: 'destructive',
+          onPress: () =>
+            api.post('/teachers/reset-face', { division, rollNo: student.rollNo })
+              .then(({ data }) => Toast.show({ type: 'success', text1: data.message }))
+              .catch((error) => Toast.show({ type: 'error', text1: errorMessage(error) })),
+        },
+      ]
+    );
   };
 
   const printTableHTML = async (students, sessions, subject, title = "Attendance Sheet") => {
-    students.sort((a, b) => a.rollNo - b.rollNo);
     const html = `
     <html>
       <head>
@@ -168,18 +126,21 @@ export default function TeacherHistoryScreen() {
         </style>
       </head>
       <body>
-        <h1>${title} - ${subject || "Unknown Subject"}</h1>
+        <h1>${title} - ${escapeHtml(subject)} - Division ${division}</h1>
+        <p>${sessions[0].date} to ${sessions[sessions.length - 1].date}</p>
         <table>
           <thead>
             <tr>
               <th>Roll No</th>
-              ${sessions.map(s => `<th>${s.date}</th>`).join('')}
+              <th>Name</th>
+              ${sessions.map(s => `<th>${lectureLabel(s)}</th>`).join('')}
             </tr>
           </thead>
           <tbody>
             ${students.map(student => `
               <tr>
-                <td>${student.rollNo}</td>
+                <td>${escapeHtml(student.rollNo)}</td>
+                <td>${escapeHtml(student.name)}</td>
                 ${sessions.map(s => {
                     const entry = s.students?.find(stu => stu.rollNo === student.rollNo);
                     const status = entry?.status || 'A';
@@ -204,40 +165,12 @@ export default function TeacherHistoryScreen() {
         dialogTitle: "Print or Share",
       });
 
-    } catch (error) {
-      console.error('Error sharing HTML:', error);
+    } catch {
+      Toast.show({ type: 'error', text1: 'Could not export the file' });
     }
   };
 
-  useEffect(() => {
-    fetchHistory();
-  }, [division]);
-
-  const getUniqueStudents = () => {
-    const map = new Map();
-    history.forEach(session => {
-      session.students.forEach(s => {
-        if (!map.has(s.rollNo)) {
-          map.set(s.rollNo, { rollNo: s.rollNo, name: s.name });
-        }
-      });
-    });
-    return Array.from(map.values()).sort((a, b) => a.rollNo - b.rollNo);
-  };
-
-  const getDefaulters = () => {
-    const students = getUniqueStudents();
-    return students.filter(student => {
-      const absentCount = history.reduce((count, session) => {
-        const entry = session.students.find(s => s.rollNo === student.rollNo);
-        return count + (entry?.status === 'A' ? 1 : 0);
-      }, 0);
-      return absentCount >= 2;
-    });
-  };
-
   const renderPrintableTable = () => {
-    const students = getUniqueStudents();
     return (
       <View style={styles.printContainer}>
       <ScrollView horizontal showsHorizontalScrollIndicator={false}>
@@ -246,12 +179,12 @@ export default function TeacherHistoryScreen() {
             <View style={[styles.tableRow, styles.headerRow]}>
               <Text style={[styles.cell, styles.headerCell]}>Roll No</Text>
               <Text style={[styles.cell, styles.headerCell, styles.nameCell]}>Name</Text>
-              {history.map((session, i) => (
+              {oldestFirst.map((session, i) => (
                 <Text
                   key={i}
                   style={[styles.cell, styles.headerCell, styles.dateCell]}
                 >
-                  {session.date}
+                  {lectureLabel(session)}
                 </Text>
               ))}
             </View>
@@ -260,7 +193,7 @@ export default function TeacherHistoryScreen() {
               <View key={i} style={styles.tableRow}>
                 <Text style={[styles.cell, styles.rollCell]}>{student.rollNo}</Text>
                 <Text style={[styles.cell, styles.nameCell]}>{student.name}</Text>
-                {history.map((session, j) => {
+                {oldestFirst.map((session, j) => {
                   const entry = session.students.find(s => s.rollNo === student.rollNo);
                   const status = entry?.status || 'A';
                   return (
@@ -290,12 +223,11 @@ export default function TeacherHistoryScreen() {
   };
 
   const renderDefaulters = () => {
-    const defaulters = getDefaulters();
     if (defaulters.length === 0) {
       return (
         <View style={styles.noDefaultersContainer}>
           <Text style={styles.noDefaultersText}>🎉 No defaulters found!</Text>
-          <Text style={styles.noDefaultersSubtext}>All students have good attendance</Text>
+          <Text style={styles.noDefaultersSubtext}>Nobody is below 75% in this period</Text>
         </View>
       );
     }
@@ -304,12 +236,14 @@ export default function TeacherHistoryScreen() {
         <View style={[styles.tableRow, styles.headerRow]}>
           <Text style={[styles.cell, styles.headerCell]}>Roll No</Text>
           <Text style={[styles.cell, styles.headerCell]}>Name</Text>
+          <Text style={[styles.cell, styles.headerCell]}>Present</Text>
         </View>
         <ScrollView style={{ maxHeight: 300 }} showsVerticalScrollIndicator={true}>
           {defaulters.map((student, i) => (
             <View key={i} style={styles.tableRow}>
               <Text style={styles.cell}>{student.rollNo}</Text>
               <Text style={styles.cell}>{student.name}</Text>
+              <Text style={styles.cell}>{student.percentage}%</Text>
             </View>
           ))}
   </ScrollView>
@@ -318,9 +252,7 @@ export default function TeacherHistoryScreen() {
     );
   };
 
-  const goBack = () => {
-    navigation.navigate('TeacherQR');
-  };
+  const goBack = () => navigation.goBack();
 
   return (
     <LinearGradient
@@ -367,11 +299,24 @@ export default function TeacherHistoryScreen() {
           ))}
         </View>
 
+        {/* Period */}
+        <View style={styles.actionsRow}>
+          {RANGES.map((range) => (
+            <TouchableOpacity
+              key={range.days}
+              style={[styles.actionBtn, days === range.days && styles.activeActionBtn]}
+              onPress={() => setDays(range.days)}
+            >
+              <Text style={styles.actionText}>{range.label}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+
         {/* Action Buttons */}
         <View style={styles.actionsRow}>
           <TouchableOpacity 
             style={[styles.actionBtn, printMode && styles.activeActionBtn]} 
-            onPress={() => setPrintMode(!printMode)}
+            onPress={() => { setPrintMode(!printMode); setDefaultersMode(false); }}
           >
             <Text style={styles.actionText}>
               {printMode ? '📋 Sessions' : '🖨 Print View'}
@@ -380,7 +325,7 @@ export default function TeacherHistoryScreen() {
           
           <TouchableOpacity 
             style={[styles.actionBtn, defaultersMode && styles.activeActionBtn]} 
-            onPress={() => setDefaultersMode(!defaultersMode)}
+            onPress={() => { setDefaultersMode(!defaultersMode); setPrintMode(false); }}
           >
             <Text style={styles.actionText}>
               {defaultersMode ? '📋 Sessions' : '⚠ Defaulters'}
@@ -395,7 +340,7 @@ export default function TeacherHistoryScreen() {
               <TouchableOpacity
                 style={styles.printBtn}
                 onPress={() =>
-                  printTableHTML(getUniqueStudents(), history, history[0]?.subject || 'Unknown Subject')
+                  printTableHTML(students, oldestFirst, history[0].subject)
                 }
               >
                 <Text style={styles.printBtnText}>📄 Export Attendance Sheet</Text>
@@ -406,7 +351,7 @@ export default function TeacherHistoryScreen() {
               <TouchableOpacity
                 style={styles.printBtn}
                 onPress={() =>
-                  printTableHTML(getDefaulters(), history, history[0]?.subject || 'Unknown Subject', "Defaulters List")
+                  printTableHTML(defaulters, oldestFirst, history[0].subject, 'Defaulters List (below 75%)')
                 }
               >
                 <Text style={styles.printBtnText}>📄 Export Defaulters List</Text>
@@ -434,13 +379,16 @@ export default function TeacherHistoryScreen() {
               </View>
             ) : (
               <View style={styles.sessionsContainer}>
-                {history.slice(-6).map((session, idx) => (
-                  <View key={idx} style={styles.sessionCard}>
+                <Text style={styles.noDataSubtext}>
+                  Latest {Math.min(6, history.length)} of {history.length} lectures. Long press a student to reset their face.
+                </Text>
+                {history.slice(0, 6).map((session, idx) => (
+                  <View key={session.sessionId} style={styles.sessionCard}>
                     <View style={styles.sessionHeader}>
                       <Text style={styles.sessionTitle}>
                         {session.subject} - Division {session.division}
                       </Text>
-                      <Text style={styles.sessionDate}>{session.date}</Text>
+                      <Text style={styles.sessionDate}>{lectureLabel(session)}</Text>
                       <View style={styles.attendanceStats}>
                         <Text style={styles.presentCount}>
                           Present: {session.presentCount}
@@ -449,7 +397,7 @@ export default function TeacherHistoryScreen() {
                           Total: {session.total}
                         </Text>
                         <Text style={styles.percentageText}>
-                          ({Math.round((session.presentCount / session.total) * 100)}%)
+                          ({session.total ? Math.round((session.presentCount / session.total) * 100) : 0}%)
                         </Text>
                       </View>
                     </View>
@@ -467,8 +415,8 @@ export default function TeacherHistoryScreen() {
                       scrollEventThrottle={16}
                       showsVerticalScrollIndicator={true}
                     >
-                      {session.students.slice(0, visibleStudentCounts[idx] || 20).map((student, i) => (
-                        <View key={i} style={styles.studentRow}>
+                      {session.students.slice(0, visibleStudentCounts[idx] || 20).map((student) => (
+                        <TouchableOpacity key={student.rollNo} style={styles.studentRow} onLongPress={() => askResetFace(student)}>
                           <Text style={styles.studentRoll}>{student.rollNo}</Text>
                           <Text style={styles.studentName}>{student.name}</Text>
                           <Text style={[
@@ -480,7 +428,7 @@ export default function TeacherHistoryScreen() {
                           ]}>
                             {student.status === 'P' ? 'Present' : 'Absent'}
                           </Text>
-                        </View>
+                        </TouchableOpacity>
                       ))}
                     </ScrollView>
                   </View>

@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { LinearGradient } from 'expo-linear-gradient';
 import AnimatedBubbles from '../components/AnimatedBubbles';
 import {
@@ -6,701 +6,138 @@ import {
   TouchableOpacity, Alert, Dimensions
 } from 'react-native';
 import { CameraView, useCameraPermissions } from 'expo-camera';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import axios from '../config/api';
-import axiosPy from '../config/pyapi';
+import api, { errorMessage } from '../config/api';
 import Toast from 'react-native-toast-message';
-import { useNavigation } from '@react-navigation/native';
-import * as Location from 'expo-location';
+import { useNavigation, useRoute } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
+import { THEME, getIconColor, getBorderColor } from '../theme/theme2';
+import useCameraControls from '../hooks/useCameraControls';
+import useStudentRegistration from '../hooks/useStudentRegistration';
+import { captureFacePhoto } from '../utils/imageUtils';
+import { getLocation } from '../utils/location';
 const { width: screenWidth, height: screenHeight } = Dimensions.get('window');
-import { useRoute } from '@react-navigation/native';
-// import { THEME } from './theme2';
-import { THEME, getIconColor, getBorderColor, getCardBackground } from '../theme/theme2';
 
+const LOCATION_MAX_AGE = 2 * 60 * 1000;
+
+// Both QR and face attendance are one request. The server checks everything:
+// the class, the time limit, the distance, the QR code and the face.
 export default function QRScannerScreen() {
-  const route = useRoute();
-  const [permission, requestPermission] = useCameraPermissions();
-  const [scanned, setScanned] = useState(false);
-  const [student, setStudent] = useState(null);
-  const [blocked, setBlocked] = useState(false);
-  const [blockTime, setBlockTime] = useState(null);
-  const [scanError, setScanError] = useState(false);
-  const [errorMessage, setErrorMessage] = useState('');
-  const [facing, setFacing] = useState('front');
-  const [location, setLocation] = useState(null);
-  const [locationPermission, setLocationPermission] = useState(null);
-  const [loadingLocation, setLoadingLocation] = useState(true);
-  const [isTakingPhoto, setIsTakingPhoto] = useState(false);
-  const [hasFaceRegistered, setHasFaceRegistered] = useState(false);
-  const [checkingFaceStatus, setCheckingFaceStatus] = useState(false);
-  const [cameraKey, setCameraKey] = useState(0);
-  const [cameraReady, setCameraReady] = useState(false);
-  const [sessionData, setSessionData] = useState(null);
-  const [validatingSession, setValidatingSession] = useState(true);
-  const cameraRef = useRef(null);
+  const { sessionId, teacherName, subject } = useRoute().params || {};
   const navigation = useNavigation();
-  const [retryCount, setRetryCount] = useState(0);
-  const [fetchError, setFetchError] = useState(null);
-  const MAX_RETRIES = 3;
-  const RETRY_DELAY = 2000; // 2 seconds between retries
-  
-  const { division, department, sessionId, teacherName, subject } = route.params || {};
+  const [permission, requestPermission] = useCameraPermissions();
+  const { cameraRef, facing, cameraReady, cameraKey, remountCamera, toggleFacing } = useCameraControls();
+  const faceStatus = useStudentRegistration();
+  const [location, setLocation] = useState(null);
+  const [locationState, setLocationState] = useState('loading'); // loading | ready | denied | failed
+  const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false); // the scanner fires faster than state updates
+
+  const loadLocation = useCallback(async () => {
+    setLocationState('loading');
+    try {
+      const current = { ...(await getLocation()), takenAt: Date.now() };
+      setLocation(current);
+      setLocationState('ready');
+      return current;
+    } catch (error) {
+      setLocation(null);
+      setLocationState(error.denied ? 'denied' : 'failed');
+      throw error;
+    }
+  }, []);
 
   useEffect(() => {
-    if (!sessionId || !division || !department) {
-      Toast.show({
-        type: 'error',
-        text1: 'Invalid Session',
-        text2: 'Missing session information. Please select a class again.',
-        visibilityTime: 3000
-      });
-      
-      setTimeout(() => {
-        navigation.replace('SelectClass');
-      }, 2000);
-      return;
-    }
-  
-    // ✅ FIXED: Move fetchSessionData OUTSIDE of loadStudent
-    const fetchSessionData = async (attemptNumber = 1) => {
-      try {
-        setValidatingSession(true);
-        setFetchError(null);
-        
-        // console.log(`📡 Attempt ${attemptNumber}/${MAX_RETRIES}: Fetching session data for:`, sessionId);
-        
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 10000);
-        
-        const response = await axios.get(`/teachers/session/${sessionId}`, {
-          signal: controller.signal
-        });
-        
-        clearTimeout(timeoutId);
-        
-        if (!response.data) {
-          throw new Error('Empty response from server');
-        }
-    
-        // console.log('✅ Session data loaded successfully:', response.data);
-        
-        if (!response.data.subject || !response.data.teacherId) {
-          throw new Error('Session data is incomplete (missing subject or teacherId)');
-        }
-    
-        setSessionData(response.data);
-        
-        // console.log('🔍 Validating session status...');
-        
-        const validationController = new AbortController();
-        const validationTimeoutId = setTimeout(() => validationController.abort(), 10000);
-        
-        const validationRes = await axios.get(`/teachers/validate-session-again/${sessionId}`, {
-          signal: validationController.signal
-        });
-        
-        clearTimeout(validationTimeoutId);
-        
-        if (!validationRes.data.presentyActive) {
-          Toast.show({ 
-            type: 'error', 
-            text1: 'Session Expired',
-            text2: 'This session is no longer active',
-            visibilityTime: 4000
-          });
-          
-          setTimeout(() => {
-            navigation.replace('SelectClass');
-          }, 2000);
-          return;
-        }
-    
-        console.log('✅ Session validation successful');
-        setRetryCount(0);
-        
-      } catch (error) {
-        // console.error(`❌ Attempt ${attemptNumber} failed:`, error.message);
-        
-        if (error.name === 'AbortError') {
-          setFetchError('Request timed out');
-        } else if (error.response) {
-          setFetchError(`Server error: ${error.response.status}`);
-        } else if (error.request) {
-          setFetchError('No response from server');
-        } else {
-          setFetchError(error.message);
-        }
-        
-        if (attemptNumber < MAX_RETRIES) {
-          console.log(`⏳ Retrying in ${RETRY_DELAY/1000} seconds... (${attemptNumber}/${MAX_RETRIES})`);
-          
-          Toast.show({
-            type: 'info',
-            text1: 'Connection Issue',
-            text2: `Retrying... (${attemptNumber}/${MAX_RETRIES})`,
-            visibilityTime: 2000
-          });
-          
-          setRetryCount(attemptNumber);
-          
-          await new Promise(resolve => setTimeout(resolve, RETRY_DELAY));
-          
-          return fetchSessionData(attemptNumber + 1);
-          
-        } else {
-          // console.error('❌ All retry attempts failed');
-          
-          Toast.show({
-            type: 'error',
-            text1: 'Connection Failed',
-            text2: `Unable to load session after ${MAX_RETRIES} attempts. Please check your connection.`,
-            visibilityTime: 5000
-          });
-          
-          setTimeout(() => {
-            navigation.replace('SelectClass');
-          }, 3000);
-        }
-        
-      } finally {
-        setValidatingSession(false);
-      }
-    };
-  
-    const checkBlocked = async () => {
-      const blockedUntil = await AsyncStorage.getItem('blockedUntil');
-      if (blockedUntil && Date.now() < parseInt(blockedUntil)) {
-        setBlocked(true);
-        const remaining = parseInt(blockedUntil) - Date.now();
-        setBlockTime(Math.ceil(remaining / 60000));
-        setTimeout(() => setBlocked(false), remaining);
-      } else {
-        await AsyncStorage.removeItem('blockedUntil');
-        setBlocked(false);
-      }
-    };
-  
-    const loadStudent = async () => {
-      const id = await AsyncStorage.getItem('studentId');
-      if (!id) {
-        navigation.replace('Auth');
-        return;
-      }
-      try {
-        const res = await axios.get(`/students/${id}`);
-        setStudent(res.data);
-        await checkFaceRegistrationStatus(id);
-      } catch (error) {
-        console.error('Error loading student:', error);
-        Toast.show({
-          type: 'error',
-          text1: 'Error loading student data',
-          visibilityTime: 3000
-        });
-        
-        setTimeout(() => {
-          navigation.replace('Auth');
-        }, 2000);
-      }
-    };
-  
-    const setupPermissions = async () => {
-      await requestPermission();
-  
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      setLocationPermission(status === 'granted');
-  
-      if (status === 'granted') {
-        await getCurrentLocation();
-      } else {
-        setLoadingLocation(false);
-        Toast.show({
-          type: 'error',
-          text1: 'Location permission required for attendance marking',
-          visibilityTime: 3000
-        });
-      }
-    };
-  
-    // Run all initialization tasks
-    checkBlocked();
-    loadStudent();
-    fetchSessionData(); // ✅ Now it's accessible here
-    setupPermissions();
-  
-    const timer = setTimeout(() => {
-      setCameraReady(true);
-    }, 500);
-  
-    return () => {
-      clearTimeout(timer);
-    };
-  }, [sessionId, division, department]);
-  const checkFaceRegistrationStatus = async (studentId) => {
-    try {
-      setCheckingFaceStatus(true);
-      const response = await axiosPy.get(`/face/check-registration/${studentId}`);
-      setHasFaceRegistered(response.data.has_registration);
-      // console.log("Backend returned:", response.data)
-    
-    } catch (error) {
-      console.log('Error checking face registration:', error);
-      setHasFaceRegistered(false);
-    } finally {
-      setCheckingFaceStatus(false);
-    }
+    if (permission && !permission.granted && permission.canAskAgain) requestPermission();
+  }, [permission?.granted]);
+
+  useEffect(() => {
+    loadLocation().catch((error) => Toast.show({ type: 'error', text1: error.message }));
+  }, [loadLocation]);
+
+  const locationToSend = async () => {
+    const recent = location && Date.now() - location.takenAt < LOCATION_MAX_AGE;
+    const { latitude, longitude, accuracy, mocked } = recent ? location : await loadLocation();
+    return { latitude, longitude, accuracy, mocked };
   };
 
-  const getCurrentLocation = async () => {
-    try {
-      setLoadingLocation(true);
-      const currentLocation = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.High,
-        timeout: 10000,
-      });
-      setLocation(currentLocation);
-      // console.log('Current location acquired:', currentLocation.coords);
-    } catch (error) {
-      console.log('Error getting location:', error);
-      Toast.show({
-        type: 'error',
-        text1: 'Failed to get current location'
-      });
-    } finally {
-      setLoadingLocation(false);
-    }
+  const onMarked = (data) => {
+    Toast.show({
+      type: 'success',
+      text1: 'Attendance Marked!',
+      text2: `${data.name} | ${data.subject}`,
+      visibilityTime: 4000,
+    });
+    navigation.popTo('SelectClass');
   };
 
-  const restartCamera = () => {
-    setCameraKey(prev => prev + 1);
-    setCameraReady(false);
-    setTimeout(() => {
-      setCameraReady(true);
-    }, 100);
-  };
-
-  const toggleCameraFacing = () => {
-    const newFacing = facing === 'back' ? 'front' : 'back';
-    setFacing(newFacing);
-    restartCamera();
+  // True if trying again cannot help, so the student goes back to the class list.
+  const leaveIfFinished = (error) => {
+    if (![404, 409, 410].includes(error.response?.status)) return false;
+    Toast.show({ type: 'info', text1: errorMessage(error), visibilityTime: 4000 });
+    navigation.popTo('SelectClass');
+    return true;
   };
 
   const takeFacePhoto = async () => {
-    if (!cameraRef.current || isTakingPhoto || blocked || !cameraReady) return;
-
-    if (!hasFaceRegistered) {
-      Toast.show({
-        type: 'error',
-        text1: 'Face Not Registered',
-        text2: 'Please register your face first in Face Registration'
-      });
-      return;
-    }
-
-    if (loadingLocation) {
-      Toast.show({
-        type: 'error',
-        text1: 'Please wait',
-        text2: 'Location is still being acquired...'
-      });
-      return;
-    }
-
-    if (!location) {
-      Toast.show({
-        type: 'error',
-        text1: 'Location Required',
-        text2: 'Unable to get your location. Please try again.'
-      });
-      return;
-    }
-
+    if (busyRef.current || !cameraRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
     try {
-      setIsTakingPhoto(true);
-
-      const photo = await cameraRef.current.takePictureAsync({
-        quality: 0.9,
-        base64: true,
-        skipProcessing: false,
+      const photo = await captureFacePhoto(cameraRef, facing);
+      const { data } = await api.post('/students/face-attendance', {
+        sessionId,
+        imageData: photo.base64,
+        location: await locationToSend(),
       });
-
-      await verifyFaceForAttendance(photo.base64);
-
+      onMarked(data);
     } catch (error) {
-      console.log('Error taking face photo:', error);
-      Toast.show({
-        type: 'error',
-        text1: 'Camera Error',
-        text2: 'Failed to capture image'
-      });
-      restartCamera();
-    } finally {
-      setIsTakingPhoto(false);
-    }
-  };
-
-  const verifyFaceForAttendance = async (base64Image) => {
-    try {
-      const studentId = await AsyncStorage.getItem('studentId');
-      const deviceId = await AsyncStorage.getItem('deviceId');
-  
-      if (!studentId || !location || !sessionData) {
-        Toast.show({
-          type: 'error',
-          text1: 'Error',
-          text2: 'Missing required data for attendance'
-        });
-        return;
-      }
-  
-      // ✅ Validate sessionData has required fields
-      if (!sessionData.subject || !sessionData.teacherId) {
-        Toast.show({
-          type: 'error',
-          text1: 'Invalid Session',
-          text2: 'Session is missing required data'
-        });
-        return;
-      }
-  
-      Toast.show({
-        type: 'info',
-        text1: 'Verifying Face...',
-        text2: 'Please wait while we verify your identity'
-      });
-  
-      // Server-side validation with location verification
-      const validationData = await validateSessionWithLocation(
-        sessionId, 
-        location.coords
-      );
-  
-      if (!validationData.success) {
-        Toast.show({
-          type: 'error',
-          text1: 'Validation Failed',
-          text2: validationData.message
-        });
-        return;
-      }
-  
-      // Continue with face verification
-      const response = await axiosPy.post('/face/verify-attendance', {
-        imageData: base64Image,
-        studentId: studentId,
-      });
-  
-      if (response.data.success) {
-        if (response.data.student.studentId !== studentId) {
-          Toast.show({
-            type: 'error',
-            text1: 'Security Alert',
-            text2: 'Face verification mismatch detected'
-          });
-          restartCamera();
-          return;
-        }
-  
-        // ✅ FIXED: Map sessionData._id to sessionId and include all fields
-        console.log('📤 Sending face attendance data:', {
-          studentId: studentId,
-          sessionData: {
-            sessionId: sessionData._id || sessionId,  // ✅ Use _id from sessionData
-            division: division || sessionData.division,
-            year: student.year,
-            subject: sessionData.subject,             // ✅ From sessionData
-            teacherId: sessionData.teacherId          // ✅ From sessionData
-          }
-        });
-  
-        await axios.post('/students/face-attendance', {
-          studentId: studentId,
-          deviceId: deviceId,
-          sessionData: {
-            sessionId: sessionData._id || sessionId,  // ✅ Use _id from sessionData
-            division: division || sessionData.division,
-            year: student.year,
-            subject: sessionData.subject,             // ✅ Now included
-            teacherId: sessionData.teacherId          // ✅ Now included
-          },
-          studentLocation: {
-            latitude: location.coords.latitude,
-            longitude: location.coords.longitude,
-            timestamp: Date.now()
-          }
-        });
-  
-        console.log('✅ Face attendance marked successfully');
-  
-        Toast.show({
-          type: 'success',
-          text1: 'Attendance Marked Successfully!',
-          text2: `Verified: ${response.data.student.name} | Subject: ${sessionData.subject}`,
-          visibilityTime: 4000
-        });
-  
-        setTimeout(() => {
-          navigation.replace('Auth');
-        }, 2000);
-  
-      } else {
-        let errorTitle = 'Face Verification Failed';
-        let errorMessage = response.data.message || 'Your face does not match the registered face';
-  
-        if (response.data.distance && response.data.threshold) {
-          const confidencePercent = ((1 - response.data.distance) * 100).toFixed(1);
-          errorMessage += `\n\nVerification Score: ${confidencePercent}%\nRequired: 60%+`;
-        }
-  
+      if (!leaveIfFinished(error)) {
         Alert.alert(
-          errorTitle,
-          errorMessage + '\n\nTips:\n• Ensure good lighting\n• Face the camera directly\n• Remove glasses if possible\n• Keep face centered',
+          'Attendance not marked',
+          `${errorMessage(error)}\n\nTips:\n• Ensure good lighting\n• Face the camera directly\n• Keep your face centered`,
           [
-            { text: 'Try Again', onPress: () => restartCamera() }
+            { text: 'Try Again', onPress: remountCamera },
+            { text: 'Use QR Code', onPress: toggleFacing },
           ]
         );
       }
-    } catch (error) {
-      // console.error('❌ Face verification error:', error);
-      // console.error('Error response:', error.response?.data);
-      
-      let errorTitle = 'Verification Failed';
-      let errorMessage = 'Unable to verify your face. Please try again.';
-  
-      if (error.response && error.response.data) {
-        errorMessage = error.response.data.message || errorMessage;
-      }
-
-      if (errorMessage === 'Attendance already marked for this session') {
-        Alert.alert(
-          'Attendance Failed',
-          errorMessage,
-          [{ text: 'OK' }]
-        );
-        return;
-      }
-  
-      if (errorMessage === 'Attendance already marked for this session') {
-        Alert.alert(
-          'Attendance Already Marked',
-          errorMessage,
-          [{ text: 'OK' }]
-        );
-        return;
-      }
-
-      Alert.alert(
-        errorTitle,
-        errorMessage,
-        [
-          { text: 'Try Again', onPress: () => restartCamera() },
-          { text: 'Use QR Code', onPress: () => setFacing('back') }
-        ]
-      );
+    } finally {
+      busyRef.current = false;
+      setBusy(false);
     }
   };
 
-  const validateSessionWithLocation = async (sessionId, studentLocation) => {
+  const handleBarcodeScanned = async ({ data }) => {
+    if (busyRef.current) return;
+    busyRef.current = true;
+    setBusy(true);
     try {
-      // console.log('Validating session with location:', studentLocation);
-      
-      const validationRes = await axios.get(`/teachers/validate-session/${sessionId}`, {
-        params: {
-          studentLat: studentLocation.latitude,
-          studentLng: studentLocation.longitude
-        }
+      let qr = null;
+      try { qr = JSON.parse(data); } catch { /* not our QR code */ }
+      if (!qr?.sessionId || !qr?.code) throw new Error('This is not an attendance QR code');
+      if (qr.sessionId !== sessionId) throw new Error('This QR code is for a different class');
+
+      const response = await api.post('/students/scan', {
+        sessionId,
+        code: qr.code,
+        location: await locationToSend(),
       });
-      
-      // console.log('Server validation response:', validationRes.data);
-
-      if (!validationRes.data.presentyActive) {
-        return {
-          success: false,
-          message: 'Session is no longer active'
-        };
-      }
-
-      // Server-side distance verification
-      if (validationRes.data.serverSideDistance !== null && !validationRes.data.withinServerRange) {
-        return {
-          success: false,
-          message: `You are ${validationRes.data.serverSideDistance}m away. Move within ${validationRes.data.maxAllowedDistance}m of the teacher`
-        };
-      }
-
-      return {
-        success: true,
-        data: validationRes.data
-      };
-
+      onMarked(response.data);
     } catch (error) {
-      Toast.show({
-        type: 'error',
-        text1: 'Validation Error',
-        text2: error.message || 'Failed to validate session with location'
-      });
-      console.error('Error validating session with location:', error);
-      return {
-        success: false,
-        message: 'Failed to validate session'
-      };
+      if (!leaveIfFinished(error)) Toast.show({ type: 'error', text1: errorMessage(error) });
+    } finally {
+      setBusy(false);
+      // Short pause, so one bad code is not sent again and again
+      setTimeout(() => { busyRef.current = false; }, 2500);
     }
   };
-
-  
-// Add this near the top where you handle QR scanning
-// ✅ COMPLETE FIXED VERSION - QR Scanner with correct field mapping
-
-const handleBarcodeScanned = async ({ data }) => {
-  if (scanned || blocked || facing === 'front') return;
-
-  try {
-    if (!data || typeof data !== 'string' || !data.startsWith('{')) {
-      Toast.show({ type: 'error', text1: 'Invalid QR format' });
-      return;
-    }
-
-    setScanned(true);
-
-    let qr;
-    try {
-      qr = JSON.parse(data);
-      console.log('✅ Scanned QR data:', qr);
-      console.log('QR Fields:', {
-        sessionId: qr._id,
-        subject: qr.subject,
-        teacherId: qr.teacherId,
-        division: qr.division,
-        year: qr.year
-      });
-    } catch (err) {
-      Toast.show({ type: 'error', text1: 'QR data corrupted' });
-      setScanned(false);
-      return;
-    }
-
-    // ✅ Validate QR has all required fields
-    if (!qr._id || !qr.subject || !qr.teacherId || !qr.division || !qr.year) {
-      Toast.show({ 
-        type: 'error', 
-        text1: 'Invalid QR Code',
-        text2: 'QR code is missing required data'
-      });
-      setScanned(false);
-      return;
-    }
-
-    if (!student || !location) {
-      Toast.show({ 
-        type: 'error', 
-        text1: loadingLocation ? 'Loading location...' : 'Student data not loaded' 
-      });
-      setScanned(false);
-      return;
-    }
-
-    // ✅ FIXED: Use qr._id instead of qr.sessionId
-    if (qr._id !== sessionId) {
-      Toast.show({ 
-        type: 'error', 
-        text1: 'Invalid QR Code',
-        text2: 'This QR code is for a different session'
-      });
-      setScanned(false);
-      return;
-    }
-
-    if (student.year !== qr.year || student.division !== qr.division) {
-      Toast.show({ 
-        type: 'error', 
-        text1: 'Student verification failed',
-        text2: 'Year or division mismatch'
-      });
-      setTimeout(() => setScanned(false), 3000);
-      return;
-    }
-
-    // Server-side validation with location
-    const validationResult = await validateSessionWithLocation(sessionId, location.coords);
-    if (!validationResult.success) {
-      Toast.show({
-        type: 'error',
-        text1: 'Validation Failed',
-        text2: validationResult.message
-      });
-      setScanned(false);
-      return;
-    }
-
-    // Check cooldown
-    const blockedUntil = await AsyncStorage.getItem('blockedUntil');
-    if (blockedUntil && Date.now() < parseInt(blockedUntil)) {
-      const mins = Math.ceil((parseInt(blockedUntil) - Date.now()) / 60000);
-      Toast.show({ type: 'error', text1: `Wait ${mins} min(s) before next scan` });
-      setScanned(false);
-      return;
-    }
-
-    // ✅ FIXED: Correctly map QR fields to backend expectations
-    console.log('📤 Sending attendance data:', {
-      studentId: student._id,
-      qrData: {
-        sessionId: qr._id,        // ✅ Map _id to sessionId
-        division: qr.division,
-        year: qr.year,
-        subject: qr.subject,      // ✅ From QR
-        teacherId: qr.teacherId   // ✅ From QR
-      }
-    });
-
-    const res = await axios.post('/students/scan', {
-      studentId: student._id,
-      qrData: {
-        sessionId: qr._id,        // ✅ Map _id to sessionId
-        division: qr.division,
-        year: qr.year,
-        subject: qr.subject,      // ✅ Now included
-        teacherId: qr.teacherId   // ✅ Now included
-      },
-      studentLocation: {
-        latitude: location.coords.latitude,
-        longitude: location.coords.longitude,
-        timestamp: Date.now()
-      },
-      deviceId: await AsyncStorage.getItem('deviceId')
-    });
-
-    console.log('✅ Attendance marked successfully:', res.data);
-
-    Toast.show({ 
-      type: 'success', 
-      text1: 'Attendance Marked!',
-      text2: `Subject: ${qr.subject}`,
-      visibilityTime: 3000
-    });
-
-    setTimeout(() => {
-      navigation.replace('Auth');
-    }, 2000);
-
-  } catch (err) {
-    // console.error('❌ Scan error:', err);
-    // console.error('Error response:', err.response?.data);
-    
-    Toast.show({ 
-      type: 'error', 
-      text1: err.response?.data?.message || 'Scan failed',
-      text2: 'Please try again'
-    });
-    setScanned(false);
-  }
-};
-
 
   if (!permission) {
     return <ActivityIndicator size="large" style={{ marginTop: 50 }} />;
   }
+
+  const captureDisabled =
+    busy || !cameraReady || locationState !== 'ready' || faceStatus === 'missing' || faceStatus === 'checking';
 
   if (!permission.granted) {
     return (
@@ -719,7 +156,7 @@ const handleBarcodeScanned = async ({ data }) => {
     );
   }
 
-  if (!locationPermission) {
+  if (locationState === 'denied') {
     return (
       <LinearGradient colors={THEME.gradientColors} style={styles.container}>
         <SafeAreaView style={styles.center}>
@@ -729,34 +166,11 @@ const handleBarcodeScanned = async ({ data }) => {
             Location access is required for attendance marking and proximity verification.
           </Text>
           <TouchableOpacity
-            onPress={() => Location.requestForegroundPermissionsAsync()}
+            onPress={() => loadLocation().catch(() => {})}
             style={styles.permissionButton}
           >
             <Text style={styles.grantText}>Grant Location Permission</Text>
           </TouchableOpacity>
-        </SafeAreaView>
-      </LinearGradient>
-    );
-  }
-
-  if (validatingSession) {
-    return (
-      <LinearGradient colors={THEME.gradientColors} style={styles.container}>
-        <SafeAreaView style={styles.center}>
-          <ActivityIndicator size="large" color="white" />
-          <Text style={styles.loadingText}>
-            {retryCount > 0 
-              ? `Retrying connection... (${retryCount}/${MAX_RETRIES})` 
-              : 'Validating session...'}
-          </Text>
-          {fetchError && (
-            <Text style={[styles.loadingText, { fontSize: 12, marginTop: 8, opacity: 0.7 }]}>
-              Error: {fetchError}
-            </Text>
-          )}
-          <Text style={[styles.loadingText, { fontSize: 12, marginTop: 16, opacity: 0.6 }]}>
-            Please wait, this may take a moment...
-          </Text>
         </SafeAreaView>
       </LinearGradient>
     );
@@ -775,7 +189,7 @@ const handleBarcodeScanned = async ({ data }) => {
         <View style={styles.header}>
           <View style={styles.navigationButtons}>
             <TouchableOpacity
-              onPress={() => navigation.navigate('SelectClass')}
+              onPress={() => navigation.goBack()}
               style={styles.backButton}
             >
               <Ionicons name="arrow-back" size={18} color={getIconColor()} />
@@ -787,7 +201,7 @@ const handleBarcodeScanned = async ({ data }) => {
               <Text style={styles.brandSubtitle}>PROFESSIONAL</Text>
             </View>
 
-            {!hasFaceRegistered && (
+            {faceStatus === 'missing' && (
               <TouchableOpacity
                 onPress={() => navigation.navigate('Face')}
                 style={styles.backButton}
@@ -812,20 +226,20 @@ const handleBarcodeScanned = async ({ data }) => {
               </View>
             </View>
 
-            {checkingFaceStatus ? (
+            {faceStatus === 'checking' ? (
               <View style={styles.statusIndicator}>
                 <ActivityIndicator size="small" color="white" />
                 <Text style={styles.statusText}>Verifying registration...</Text>
               </View>
             ) : (
-              <View style={[styles.statusIndicator, hasFaceRegistered ? styles.statusSuccess : styles.statusWarning]}>
+              <View style={[styles.statusIndicator, faceStatus === 'registered' ? styles.statusSuccess : styles.statusWarning]}>
                 <Ionicons
-                  name={hasFaceRegistered ? "shield-checkmark" : "alert-circle"}
+                  name={faceStatus === 'registered' ? "shield-checkmark" : "alert-circle"}
                   size={16}
                   color="white"
                 />
                 <Text style={styles.statusText}>
-                  {hasFaceRegistered ? 'Verified Student' : 'Registration Required'}
+                  {{ registered: 'Face Registered', missing: 'Registration Required', unknown: 'Status Unknown' }[faceStatus]}
                 </Text>
               </View>
             )}
@@ -840,12 +254,12 @@ const handleBarcodeScanned = async ({ data }) => {
         </View>
 
         {/* Location Status */}
-        {loadingLocation ? (
+        {locationState === 'loading' ? (
           <View style={styles.locationStatus}>
             <ActivityIndicator size="small" color={getIconColor()} />
             <Text style={styles.locationText}>Acquiring location for verification...</Text>
           </View>
-        ) : location ? (
+        ) : locationState === 'ready' ? (
           <View style={styles.locationStatus}>
             <Ionicons name="checkmark-circle" size={14} color="#4CAF50" />
             <Text style={styles.locationText}>Location acquired - Server Will Verify Proxy Attendence</Text>
@@ -859,15 +273,6 @@ const handleBarcodeScanned = async ({ data }) => {
 
         {/* Camera Section */}
         <View style={styles.mainContent}>
-          {blocked ? (
-            <View style={styles.blockedContainer}>
-              <View style={styles.blockedIcon}>
-                <Ionicons name="time" size={48} color="#FF5252" />
-              </View>
-              <Text style={styles.blockedText}>Access Temporarily Restricted</Text>
-              {blockTime && <Text style={styles.blockedSubtext}>Please wait {blockTime} more minute(s)</Text>}
-            </View>
-          ) : (
             <View style={styles.cameraSection}>
               <View style={styles.cameraContainer}>
                 {cameraReady ? (
@@ -878,7 +283,6 @@ const handleBarcodeScanned = async ({ data }) => {
                     facing={facing}
                     barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
                     onBarcodeScanned={facing === 'back' ? handleBarcodeScanned : undefined}
-                    onCameraReady={() => console.log('Camera ready')}
                   />
                 ) : (
                   <View style={[styles.camera, styles.cameraLoading]}>
@@ -891,19 +295,19 @@ const handleBarcodeScanned = async ({ data }) => {
                 <View style={styles.cameraOverlay}>
                   <TouchableOpacity
                     style={styles.switchButton}
-                    onPress={toggleCameraFacing}
-                    disabled={!cameraReady}
+                    onPress={toggleFacing}
+                    disabled={!cameraReady || busy}
                   >
                     <Ionicons name="camera-reverse" size={24} color="white" />
                   </TouchableOpacity>
 
                   <TouchableOpacity
                     style={styles.locationButton}
-                    onPress={getCurrentLocation}
-                    disabled={loadingLocation}
+                    onPress={() => loadLocation().catch((error) => Toast.show({ type: 'error', text1: error.message }))}
+                    disabled={locationState === 'loading'}
                   >
                     <Ionicons
-                      name={loadingLocation ? "refresh" : "location"}
+                      name={locationState === 'loading' ? "refresh" : "location"}
                       size={20}
                       color="white"
                     />
@@ -914,14 +318,14 @@ const handleBarcodeScanned = async ({ data }) => {
                     <TouchableOpacity
                       style={[
                         styles.captureButton,
-                        (isTakingPhoto || !hasFaceRegistered || !cameraReady || loadingLocation || !location) && styles.captureButtonDisabled
+                        captureDisabled && styles.captureButtonDisabled
                       ]}
                       onPress={takeFacePhoto}
-                      disabled={isTakingPhoto || !hasFaceRegistered || !cameraReady || loadingLocation || !location}
+                      disabled={captureDisabled}
                     >
-                      {isTakingPhoto ? (
+                      {busy ? (
                         <ActivityIndicator size="large" color="white" />
-                      ) : loadingLocation ? (
+                      ) : locationState === 'loading' ? (
                         <>
                           <View style={{flexDirection:'row', alignItems:'center', justifyContent:'center', gap:6}}>
                           <Text style={styles.captureButtonText}>Getting Location...</Text>
@@ -949,7 +353,6 @@ const handleBarcodeScanned = async ({ data }) => {
                 </View>
               </View>
             </View>
-          )}
         </View>
 
         {/* Bottom Section */}
@@ -1220,39 +623,6 @@ const styles = StyleSheet.create({
     paddingVertical: 6,
     borderRadius: 12,
     marginTop: 15,
-  },
-  blockedContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: 'rgba(255,255,255,0.95)',
-    borderRadius: 16,
-    padding: 30,
-    marginHorizontal: 10,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  blockedIcon: {
-    backgroundColor: '#FFEBEE',
-    padding: 20,
-    borderRadius: 50,
-    marginBottom: 15,
-  },
-  blockedText: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#D32F2F',
-    textAlign: 'center',
-    marginBottom: 8,
-  },
-  blockedSubtext: {
-    fontSize: 14,
-    color: '#666',
-    textAlign: 'center',
-    opacity: 0.8,
   },
   bottomSection: {
     paddingHorizontal: 20,

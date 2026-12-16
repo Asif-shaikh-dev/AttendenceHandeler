@@ -27,6 +27,7 @@ Which instance served a request is read from the X-Instance-Port header
 """
 import argparse
 import base64
+import os
 import statistics
 import sys
 import threading
@@ -35,7 +36,11 @@ from collections import Counter, defaultdict
 from concurrent.futures import ThreadPoolExecutor
 
 import requests
+from dotenv import load_dotenv
 from requests.adapters import HTTPAdapter
+
+load_dotenv()
+HEADERS = {"X-Internal-Key": os.environ.get("INTERNAL_KEY", "")}
 
 _local = threading.local()
 
@@ -74,7 +79,7 @@ def one_request(idx, args, image_b64):
     method, url, body = build_request(args, image_b64)
     t0 = time.time()
     try:
-        r = get_session().request(method, url, json=body, timeout=args.timeout)
+        r = get_session().request(method, url, json=body, headers=HEADERS, timeout=args.timeout)
         return {"idx": idx, "status": r.status_code, "inst": instance_of(r),
                 "t": time.time() - t0, "err": None}
     except Exception as e:
@@ -189,7 +194,7 @@ def main():
     print(f"\n  Target: {args.url}   Mode: {args.mode}")
     try:
         method, url, body = build_request(args, image_b64)
-        r = requests.request(method, url, json=body, timeout=args.timeout)
+        r = requests.request(method, url, json=body, headers=HEADERS, timeout=args.timeout)
         print(f"  Preflight: HTTP {r.status_code} from instance {instance_of(r)}")
     except Exception as e:
         sys.exit(f"  Cannot reach {args.url}: {e}\n  Are nginx and the instances running?")

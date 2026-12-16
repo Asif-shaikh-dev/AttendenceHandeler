@@ -6,8 +6,8 @@ import {
   ActivityIndicator
 } from 'react-native';
 import Toast from 'react-native-toast-message';
-import axios from '../config/api';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import api, { errorMessage } from '../config/api';
+import { setSession } from '../utils/session';
 import { useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons'; // Expo has this preinstalled
 
@@ -27,21 +27,13 @@ export default function TeacherLogin() {
 
   const handleLogin = async () => {
     if (!email || !password) return showToast('error', 'Enter email and password');
-    if (email === 'registernewteacher' && password === 'pjqk8Ucs') {
-      navigation.replace('RegisterTeacher');
-      return;
-    }
     setLoading(true);
     try {
-      const res = await axios.post('/teachers/login', { email, password });
-      await AsyncStorage.setItem('teacherToken', res.data.token);
-      await AsyncStorage.setItem('teacherInfo', JSON.stringify(res.data.teacher));
-
-      showToast('success', 'Teacher logged in');
-      navigation.replace('TeacherQR'); // route we'll add in the next step
+      const { data } = await api.post('/teachers/login', { email, password });
+      setSession({ role: 'teacher', token: data.token, user: data.teacher });
+      navigation.replace('TeacherQR');
     } catch (err) {
-      const msg = err?.response?.data?.message || 'Login error';
-      showToast('error', msg);
+      showToast('error', errorMessage(err));
     } finally {
       setLoading(false);
     }
@@ -97,7 +89,11 @@ export default function TeacherLogin() {
           )}
         </TouchableOpacity>
 
-        <TouchableOpacity onPress={() => navigation.navigate('Auth')}>
+        <TouchableOpacity onPress={() => navigation.navigate('RegisterTeacher')}>
+          <Text style={styles.back}>New teacher? Register</Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity onPress={() => navigation.popTo('Auth')}>
           <Text style={styles.back}>← Back to student login</Text>
         </TouchableOpacity>
       </SafeAreaView>

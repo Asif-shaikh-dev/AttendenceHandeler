@@ -1,310 +1,168 @@
 const bcrypt = require("bcryptjs");
-const jwt = require("jsonwebtoken");
 const AttendStudent = require("../models/AttendStudent");
 const AttendLog = require("../models/AttendLog");
 const AttendSession = require("../models/AttendSession");
+const Template = require("../models/TeacherStudentTemplate");
+const face = require("../services/faceService");
+const { studentStats } = require("../services/attendance");
+const { signToken } = require("../middleware/auth");
+const { parseLocation, distanceMeters, MAX_DISTANCE_METERS } = require("../utils/location");
+const { isValidCode } = require("../utils/qr");
+const HttpError = require("../utils/httpError");
+const v = require("../utils/validate");
 
-const TeacherStudentTemplate = require('../models/TeacherStudentTemplate')
-const crypto = require('crypto');
-const JWT_SECRET = process.env.JWT_SECRET;
+const DUMMY_HASH = bcrypt.hashSync("no such account", 10);
 
-// Register Student
+const currentStudent = async (req) => {
+  const student = await AttendStudent.findById(req.user.id);
+  if (!student) throw new HttpError(401, "Account not found. Please log in again");
+  return student;
+};
+
 exports.registerStudent = async (req, res) => {
-  const { 
-    name, email, password, department, division, year, rollNo,
-    deviceId, deviceInfo
-  } = req.body;
-  try {
-    // if (!deviceId || !deviceInfo) {
-    //   return res.status(400).json({ message: "Device information required" });
-    // }
-    
-    const template = await TeacherStudentTemplate.findOne({ year, division, department });
-    
-    if (!template) {
-      return res.status(404).json({ message: "Student template not found for given year/division/department" });
-    }
-    
-    const matchedStudent = template.students.find(
-      (student) => student.rollNo === Number(rollNo) 
-    );
-    
-    if (!matchedStudent) {
-      return res.status(400).json({ message: "RollNo does not exist!" });
-    }
+  const name = v.text(req.body.name, "Name");
+  const email = v.email(req.body.email);
+  const password = v.newPassword(req.body.password);
+  const roll = v.rollNo(req.body.rollNo);
+  const classKey = {
+    department: v.text(req.body.department, "Department", 30),
+    year: v.text(req.body.year, "Year", 10),
+    division: v.text(req.body.division, "Division", 10),
+  };
 
-    const exists = await AttendStudent.findOne({
-      department,
-      year,
-      $or: [{ email }, { rollNo }]
-    });
-
-    if (exists) {
-      const reason = exists.email === email ? "Email" : "Roll No";
-      return res.status(400).json({ message: `${reason} already registered` });
-    }
-
-    // const deviceExists = await AttendStudent.findOne({ deviceId });
-    // if (deviceExists) {
-    //   return res.status(400).json({ 
-    //     message: "This device is already registered with another student account",
-    //     deviceInfo: deviceExists.deviceInfo.deviceName || "Unknown Device"
-    //   });
-    // }
-
-    const hashed = await bcrypt.hash(password, 10);
-    const student = new AttendStudent({ 
-      name, email, password: hashed, department, division, year, rollNo
-      // deviceId,
-      // deviceInfo: {
-      //   ...deviceInfo,
-      //   registeredAt: new Date()
-      // }
-    });
-    await student.save();
-
-    res.status(201).json({ message: "Registered successfully" });
-
-  } catch (err) {
-    console.error("Registration Error:", err);
-    res.status(500).json({ message: "Server error" });
+  const templates = await Template.find(classKey).lean();
+  if (!templates.length) throw new HttpError(404, "No class list found for this year, division and department");
+  if (!templates.some((t) => t.students.some((s) => s.rollNo === roll))) {
+    throw new HttpError(400, "Roll number is not on the class list");
   }
+
+  const rollNo = String(roll);
+  if (await AttendStudent.exists({ email })) throw new HttpError(409, "Email already registered");
+  if (await AttendStudent.exists({ ...classKey, rollNo })) {
+    throw new HttpError(409, "Roll number already registered. Contact your teacher if this was not you");
+  }
+
+  try {
+    await AttendStudent.create({ ...classKey, name, email, rollNo, password: await bcrypt.hash(password, 10) });
+  } catch (err) {
+    if (err.code === 11000) throw new HttpError(409, "Email or roll number already registered");
+    throw err;
+  }
+  res.status(201).json({ message: "Registered successfully" });
 };
 
-// Login Student
 exports.loginStudent = async (req, res) => {
-  const { email, password, deviceId, deviceInfo } = req.body;
-  try {
-    const student = await AttendStudent.findOne({ email });
-    if (!student) return res.status(400).json({ message: "Student not found" });
+  const email = v.text(req.body.email, "Email", 200);
+  if (typeof req.body.password !== "string") throw new HttpError(400, "Password is required");
 
-    const match = await bcrypt.compare(password, student.password);
-    if (!match) return res.status(401).json({ message: "Invalid password" });
+  // Older accounts may have been saved with capital letters.
+  const student = await AttendStudent.findOne({ email: { $in: [email.toLowerCase(), email] } }).select("+password");
+  const match = await bcrypt.compare(req.body.password, student?.password || DUMMY_HASH);
+  if (!student || !match) throw new HttpError(401, "Wrong email or password");
 
-    // if (!deviceId) {
-    //   return res.status(400).json({ message: "Device ID required" });
-    // }
-
-    // if (student.deviceId !== deviceId) {
-    //   console.error(`🚨 SECURITY ALERT: Student ${student.email} tried to login from unauthorized device`);
-    //   console.error(`Registered Device: ${student.deviceId}`);
-    //   console.error(`Login Attempt Device: ${deviceId}`);
-      
-    //   return res.status(403).json({ 
-    //     message: "Unauthorized device. Please use your registered device.",
-    //     registeredDevice: student.deviceInfo?.deviceName || "Unknown"
-    //   });
-    // }
-    
-    // if (deviceInfo) {
-    //   student.deviceInfo = {
-    //     ...student.deviceInfo,
-    //     ...deviceInfo,
-    //     lastLoginAt: new Date()
-    //   };
-    //   await student.save();
-    // }
-
-    const token = jwt.sign({ id: student._id }, JWT_SECRET, { expiresIn: "1d" });
-    res.json({ 
-      token, 
-      student: {
-        ...student.toObject(),
-        password: undefined
-      }
-    });
-  } catch (err) {
-    res.status(500).json({ message: "Server error" });
-  }
+  const { password, ...safe } = student.toObject();
+  res.json({ token: signToken(student._id, "student"), student: safe });
 };
 
-async function recalculateStudentAttendance(studentId) {
-  const student = await AttendStudent.findById(studentId);
-  if (!student) return;
+exports.getMe = async (req, res) => res.json(await currentStudent(req));
 
-  const allSessions = await AttendSession.countDocuments({
-    year: student.year,
-    division: student.division
-  });
+exports.getStats = async (req, res) =>
+  res.json({ success: true, ...(await studentStats(await currentStudent(req))) });
 
-  const attendedSessions = await AttendLog.countDocuments({
-    studentId: studentId
-  });
+// ---- Face registration ----
 
-  const subjects = await AttendSession.distinct('subject', {
-    year: student.year,
-    division: student.division
-  });
+exports.faceStatus = async (req, res) =>
+  res.json({ registered: await face.isRegistered(req.user.id) });
 
-  const subjectAttendance = await Promise.all(
-    subjects.map(async (subject) => {
-      const total = await AttendSession.countDocuments({
-        year: student.year,
-        division: student.division,
-        subject: subject
-      });
+exports.validateFace = async (req, res) => {
+  const image = v.image(req.body.imageData);
+  const quality = await face.validate(req.user.id, image);
+  if (!quality.ok) {
+    throw new HttpError(422, quality.data.message || "Photo is not usable", {
+      suggestions: quality.data.suggestions || [],
+    });
+  }
+  const duplicate = await face.checkDuplicate(req.user.id, image);
+  if (!duplicate.ok) throw new HttpError(422, duplicate.data.message || "Photo is not usable");
+  if (duplicate.data.is_duplicate) {
+    throw new HttpError(409, "This face is already registered to another student");
+  }
+  const { ready, quality_score, issues, suggestions } = quality.data;
+  res.json({ ready, quality_score, issues, suggestions });
+};
 
-      const attended = await AttendLog.countDocuments({
-        studentId: studentId,
-        subject: subject
-      });
+exports.registerFace = async (req, res) => {
+  const student = await currentStudent(req);
+  const result = await face.register(String(student._id), v.image(req.body.imageData));
+  if (!result.ok) {
+    throw new HttpError(result.status === 409 ? 409 : 422, result.data.message || "Face registration failed");
+  }
+  res.status(201).json({ message: "Face registered successfully" });
+};
 
-      const percentage = total > 0 ? (attended / total) * 100 : 0;
+// ---- Marking attendance ----
 
-      return {
-        subject,
-        totalClasses: total,
-        attendedClasses: attended,
-        percentage: percentage.toFixed(1),
-        isDefaulter: percentage < 75
-      };
-    })
-  );
+// Every rule is checked here, from database values. Nothing the phone claims is trusted.
+const checkAttendanceRules = async (req) => {
+  const sessionId = v.objectId(req.body.sessionId, "session");
+  const location = parseLocation(req.body.location);
+  const [student, session] = await Promise.all([
+    currentStudent(req),
+    AttendSession.findById(sessionId).select("+qrSecret"),
+  ]);
 
-  const overallPercentage = allSessions > 0 
-    ? (attendedSessions / allSessions) * 100 
-    : 0;
+  if (!session) throw new HttpError(404, "Session not found");
+  if (["department", "year", "division"].some((k) => session[k] !== student[k])) {
+    throw new HttpError(403, "This session is not for your class");
+  }
+  if (!session.isOpen || session.closesAt <= new Date()) {
+    throw new HttpError(410, "Attendance is closed for this session");
+  }
+  const distance = Math.round(distanceMeters(location, session.teacherLocation));
+  if (distance > MAX_DISTANCE_METERS) {
+    throw new HttpError(403, `You are ${distance}m away. Move within ${MAX_DISTANCE_METERS}m of the teacher`);
+  }
+  if (await AttendLog.exists({ studentId: String(student._id), sessionId })) {
+    throw new HttpError(409, "Attendance already marked for this session");
+  }
+  return { student, session, location, distance };
+};
 
-  await AttendStudent.findByIdAndUpdate(studentId, {
-    attendanceStats: {
-      totalClasses: allSessions,
-      attendedClasses: attendedSessions,
-      attendancePercentage: overallPercentage.toFixed(1)
-    },
-    subjectAttendance
-  });
-}
+const saveAttendance = async ({ student, session, location, distance }, attendanceMethod, res) => {
+  try {
+    await AttendLog.create({
+      studentId: String(student._id),
+      sessionId: String(session._id),
+      subject: session.subject,
+      division: session.division,
+      year: session.year,
+      teacherId: session.teacherId,
+      attendanceMethod,
+      studentLocation: location,
+      distanceMeters: distance,
+    });
+  } catch (err) {
+    if (err.code === 11000) throw new HttpError(409, "Attendance already marked for this session");
+    throw err;
+  }
+  // Attendance is already saved, so a failure here must not look like a failed scan.
+  AttendStudent.updateOne({ _id: student._id }, { lastScanAt: new Date() })
+    .catch((err) => console.error("lastScanAt update failed:", err.message));
+  res.json({ message: "Attendance marked successfully", subject: session.subject, name: student.name });
+};
 
-// ✅ FIXED: Scan QR and Mark Attendance
 exports.scanQR = async (req, res) => {
-  const { studentId, qrData, studentLocation, deviceId } = req.body;
-
-  try {
-    const student = await AttendStudent.findById(studentId);
-    if (!student) return res.status(404).json({ message: "Student not found" });
-
-    // if (!deviceId || student.deviceId !== deviceId) {
-    //   console.error(`🚨 SECURITY ALERT: Fake attendance attempt by ${student.email}`);
-    //   console.error(`Expected Device: ${student.deviceId}, Got: ${deviceId}`);
-      
-    //   return res.status(403).json({ 
-    //     message: "Unauthorized device detected. Scan blocked.",
-    //     action: "SECURITY_VIOLATION"
-    //   });
-    // }
-
-    // Check division match
-    if (student.division !== qrData.division) {
-      return res.status(400).json({ message: "Division mismatch" });
-    } else if (student.year !== qrData.year) {
-      return res.status(400).json({ message: "Year mismatch" });
-    }
-
-    // ✅ FIXED: Use qrData consistently
-    const log = await new AttendLog({
-      studentId: studentId,
-      sessionId: qrData.sessionId,
-      subject: qrData.subject,        // ✅ Fixed: Use qrData.subject
-      division: qrData.division,
-      year: qrData.year,
-      teacherId: qrData.teacherId,    // ✅ Fixed: Use qrData.teacherId
-      attendanceMethod: 'qr',
-      studentLocation: studentLocation
-    }).save();
-    
-    console.log('✅ Attendance log created:', log);
-    
-    // Recalculate attendance stats
-    await recalculateStudentAttendance(studentId);
-
-    // Update last scan time
-    const now = new Date();
-    student.lastScanAt = now;
-    await student.save();
-
-    res.json({ message: "Attendance marked successfully" });
-  } catch (err) {
-    console.error("QR Attendance Error:", err);
-  
-    // ✅ Duplicate attendance protection
-    if (err.code === 11000) {
-      return res.status(400).json({
-        message: "Attendance already marked for this session"
-      });
-    }
-  
-    res.status(500).json({
-      message: "Server error",
-      error: err.message
-    });
+  const context = await checkAttendanceRules(req);
+  if (!isValidCode(context.session, req.body.code)) {
+    throw new HttpError(403, "QR code has expired. Scan the code on the teacher's screen again");
   }
-  
+  await saveAttendance(context, "qr", res);
 };
 
-// ✅ FIXED: Mark Attendance via Face Recognition
 exports.markFaceAttendance = async (req, res) => {
-  const { studentId, sessionData, studentLocation, deviceId } = req.body;
-
-  try {
-    const student = await AttendStudent.findById(studentId);
-    if (!student) return res.status(404).json({ message: "Student not found" });
-
-    // // Same device security check as scanQR
-    // if (!deviceId || student.deviceId !== deviceId) {
-    //   console.error(`🚨 SECURITY ALERT: Fake attendance attempt by ${student.email}`);
-    //   console.error(`Expected Device: ${student.deviceId}, Got: ${deviceId}`);
-      
-    //   return res.status(403).json({ 
-    //     message: "Unauthorized device detected. Scan blocked.",
-    //     action: "SECURITY_VIOLATION"
-    //   });
-    // }
-
-    // Same validation as scanQR
-    if (student.division !== sessionData.division) {
-      return res.status(400).json({ message: "Division mismatch" });
-    } else if (student.year !== sessionData.year) {
-      return res.status(400).json({ message: "Year mismatch" });
-    }
-
-    // ✅ FIXED: Use sessionData consistently
-    const log = await new AttendLog({
-      studentId: studentId,
-      sessionId: sessionData.sessionId,
-      subject: sessionData.subject,        // ✅ Fixed: Use sessionData.subject
-      division: sessionData.division,
-      year: sessionData.year,
-      teacherId: sessionData.teacherId,    // ✅ Fixed: Use sessionData.teacherId
-      attendanceMethod: 'face',            // ✅ Fixed: Changed to 'face'
-      studentLocation: studentLocation
-    }).save();
-    
-    console.log('✅ Face attendance log created:', log);
-    
-    // Recalculate attendance stats
-    await recalculateStudentAttendance(studentId);
-    
-    // Same update as scanQR
-    const now = new Date();
-    student.lastScanAt = now;
-    await student.save();
-    
-    res.json({ message: "Attendance marked successfully" });
-    
-  } catch (err) {
-    console.error("Face Attendance Error:", err);
-  
-    // ✅ Duplicate attendance protection
-    if (err.code === 11000) {
-      return res.status(400).json({
-        message: "Attendance already marked for this session"
-      });
-    }
-  
-    res.status(500).json({
-      message: "Server error",
-      error: err.message
-    });
-  }
-  
+  const image = v.image(req.body.imageData);
+  const context = await checkAttendanceRules(req);
+  const result = await face.verify(String(context.student._id), image);
+  if (!result.ok) throw new HttpError(422, result.data.message || "Face verification failed");
+  await saveAttendance(context, "face", res);
 };

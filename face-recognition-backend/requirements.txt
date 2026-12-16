@@ -1,0 +1,18 @@
+# Versions are not pinned: run "pip freeze" on the working server and copy the versions here.
+flask
+waitress
+pymongo
+python-dotenv
+psutil
+requests
+numpy
+opencv-python
+Pillow
+face_recognition
+torch
+torchvision
+easydict
+tensorboardX
+tqdm
+# Needed for SPOOF_MODEL=yolo
+ultralytics

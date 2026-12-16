@@ -1,11 +1,32 @@
 import axios from 'axios';
+import Toast from 'react-native-toast-message';
+import { getSession } from '../utils/session';
+import { logout } from '../navigation/navigationRef';
 
+const baseURL = process.env.EXPO_PUBLIC_API_URL; // see .env.example
+if (!baseURL) throw new Error('EXPO_PUBLIC_API_URL is not set. Copy .env.example to .env');
 
-const instance = axios.create({
-  // baseURL: 'https://attendencehandeler.onrender.com/api', 
-  baseURL: 'http://10.77.250.103:5000/api',
+const api = axios.create({ baseURL, timeout: 40000 });
+
+api.interceptors.request.use((config) => {
+  const token = getSession()?.token;
+  if (token) config.headers.Authorization = `Bearer ${token}`;
+  return config;
 });
 
-export default instance;
+api.interceptors.response.use(undefined, (error) => {
+  if (error.response?.status === 401 && getSession()) {
+    logout();
+    Toast.show({ type: 'error', text1: 'Please log in again' });
+  }
+  return Promise.reject(error);
+});
 
-// start_servers.bat
+// The message to show the user: from the server, from the network, or from our own code.
+export const errorMessage = (error) => {
+  if (error.response) return error.response.data?.message || 'Something went wrong. Please try again';
+  if (error.isAxiosError) return 'Cannot reach the server. Check your internet';
+  return error.message;
+};
+
+export default api;

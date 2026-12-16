@@ -1,24 +1,16 @@
 import React from 'react';
 import { NavigationContainer } from '@react-navigation/native';
-import AppNavigator from './navigation/AppNavigator';
 import Toast from 'react-native-toast-message';
-import AnimatedBubbles from './components/AnimatedBubbles'; 
-import { LinearGradient } from 'expo-linear-gradient';
-// import { THEME } from './screens/theme2';
+import AppNavigator from './navigation/AppNavigator';
+import { navigationRef } from './navigation/navigationRef';
 
 export default function App() {
   return (
     <>
-   
-     
-          <NavigationContainer>
-            <AppNavigator />
-          </NavigationContainer>
-          <Toast />
- 
-      
+      <NavigationContainer ref={navigationRef}>
+        <AppNavigator />
+      </NavigationContainer>
+      <Toast />
     </>
   );
 }
-
-

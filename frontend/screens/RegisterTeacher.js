@@ -2,7 +2,8 @@ import React, { useState } from 'react';
 import { View, Text, TextInput, Button, StyleSheet, SafeAreaView, ScrollView, TouchableOpacity, KeyboardAvoidingView, Platform } from 'react-native';
 import { Picker } from '@react-native-picker/picker';
 import Toast from 'react-native-toast-message';
-import axios from '../config/api';
+import { useNavigation } from '@react-navigation/native';
+import api, { errorMessage } from '../config/api';
 import { Ionicons } from '@expo/vector-icons'; // Expo has this preinstalled
 
 const RegisterTeacher = () => {
@@ -12,39 +13,33 @@ const RegisterTeacher = () => {
     const [password, setPassword] = useState('');
     const [teacherId, setTeacherId] = useState('');
     const [subject, setSubject] = useState('');
-    const [year, setYear] = useState('')
+    const [year, setYear] = useState('');
+    const [department, setDepartment] = useState('');
+    const [registrationCode, setRegistrationCode] = useState('');
+    const [loading, setLoading] = useState(false);
+    const navigation = useNavigation();
+
     const showToast = (type, msg) => {
         Toast.show({ type, text1: msg, position: 'top' });
     };
 
 
     const handleRegister = async () => {
-        if (!name || !email || !password || !teacherId || !subject || !year) {
+        if (!name || !email || !password || !teacherId || !subject || !year || !department || !registrationCode) {
             return showToast('error', 'Needs Full Details');
         }
     
+        setLoading(true);
         try {
-            const response = await axios.post('/teachers/register', {
-                name,
-                email,
-                password,
-                teacherId,
-                subject,
-                year,
+            await api.post('/teachers/register', {
+                name, email, password, teacherId, subject, year, department, registrationCode,
             });
-            
-            showToast('success', 'Teacher registered successfully!');
-    
-            // Clear form fields
-            setName('');
-            setEmail('');
-            setPassword('');
-            setTeacherId('');
-            setSubject('');
-            setYear('');
+            showToast('success', 'Teacher registered! Now login');
+            navigation.goBack();
         } catch (err) {
-            console.error('Register error:', err.response?.data || err.message);
-            showToast('error', err.response?.data?.message || 'Registration failed');
+            showToast('error', errorMessage(err));
+        } finally {
+            setLoading(false);
         }
     };
     
@@ -71,6 +66,7 @@ const RegisterTeacher = () => {
                             value={email}
                             onChangeText={setEmail}
                             keyboardType="email-address"
+                            autoCapitalize="none"
                         />
                         <View style={styles.passwordContainer}>
                             <TextInput
@@ -94,6 +90,14 @@ const RegisterTeacher = () => {
                             placeholder="Teacher ID"
                             value={teacherId}
                             onChangeText={setTeacherId}
+                        />
+                        <TextInput
+                            style={styles.input}
+                            placeholder="Registration code (from the college)"
+                            value={registrationCode}
+                            onChangeText={setRegistrationCode}
+                            autoCapitalize="none"
+                            secureTextEntry
                         />
                         <Text style={styles.label}>Subject</Text>
                         <View style={styles.pickerContainer}>
@@ -127,7 +131,21 @@ const RegisterTeacher = () => {
                             </Picker>
                         </View>
 
-                        <Button title="Register" onPress={handleRegister} />
+                        <View style={styles.pickerContainer}>
+                            <Picker
+                                selectedValue={department}
+                                onValueChange={(itemValue) => setDepartment(itemValue)}
+                                style={styles.picker}
+                                dropdownIconColor="#333"
+                            >
+                                <Picker.Item label="Select Department" value="" />
+                                <Picker.Item label="BSC_CS" value="BSC_CS" />
+                                <Picker.Item label="BCOM" value="BCOM" />
+                                <Picker.Item label="BA" value="BA" />
+                            </Picker>
+                        </View>
+
+                        <Button title="Register" onPress={handleRegister} disabled={loading} />
                     </View>
                 </ScrollView>
 
@@ -162,10 +180,6 @@ const styles = StyleSheet.create({
         marginBottom: 15,
         paddingHorizontal: 10,
         borderRadius: 5,
-    },
-    picker: {
-        height: 50,
-        marginBottom: 20,
     },
     label: {
         marginBottom: 5,

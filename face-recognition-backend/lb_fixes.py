@@ -103,8 +103,7 @@ def _sync_once(face_cache, collection, since):
     """Apply registrations created/updated after `since`. Returns count."""
     docs = list(collection.find(
         {"registeredAt": {"$gt": since}},
-        {"studentId": 1, "faceEncoding": 1, "name": 1, "rollNo": 1,
-         "division": 1, "year": 1, "isActive": 1},
+        {"studentId": 1, "faceEncoding": 1, "isActive": 1},
     ))
     if not docs:
         return 0
@@ -116,17 +115,12 @@ def _sync_once(face_cache, collection, since):
                 continue
             if d.get("isActive", True) is False:
                 face_cache.memory_cache.pop(sid, None)
-                face_cache.metadata_cache.pop(sid, None)
                 continue
             try:
                 enc = np.array(d["faceEncoding"], dtype=np.float32)
                 if enc.shape[0] != 128:
                     continue
                 face_cache.memory_cache[sid] = enc
-                face_cache.metadata_cache[sid] = {
-                    "name": d.get("name"), "rollNo": d.get("rollNo"),
-                    "division": d.get("division"), "year": d.get("year"),
-                }
             except Exception as e:
                 logger.warning(f"Sync: bad encoding for {sid}: {e}")
         face_cache._rebuild_matrix()  # once per batch, not per face
@@ -144,7 +138,8 @@ def _sync_loop(face_cache, collection):
         time.sleep(SYNC_INTERVAL)
         try:
             if face_cache.last_updated is None:
-                continue  # initial full load not finished yet
+                face_cache.load_from_db()  # the first load failed, try again
+                continue
             if watermark is None:
                 watermark = datetime.utcnow() - timedelta(seconds=60)
             started = datetime.utcnow()

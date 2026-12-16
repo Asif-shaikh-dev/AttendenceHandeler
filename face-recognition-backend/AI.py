@@ -20,7 +20,8 @@ class YOLOSpoofDetector:
         threads at the same time on the first requests).
       - Uses the GPU automatically if CUDA torch is installed, else CPU.
       - Optional env vars:  YOLO_IMGSZ (default 640), YOLO_TORCH_THREADS
-    Behaviour of the results (real/fake logic) is unchanged.
+    Anything other than a confident "real" counts as not real, including errors.
+    Select this model with SPOOF_MODEL=yolo in .env.
     """
 
     def __init__(self, model_path='models/best12kTrain.pt', confidence_threshold=0.8):
@@ -67,14 +68,15 @@ class YOLOSpoofDetector:
     def _warm_up(self):
         self._predict(np.zeros((self.imgsz, self.imgsz, 3), dtype=np.uint8))
 
-    def check_liveness(self, image_array, return_details=False):
+    def check_liveness(self, image_array, face_box=None, return_details=False):
         """
+        face_box is accepted to match SilentSpoofDetector; YOLO reads the whole photo.
         Returns (is_real, confidence, class_name)
         or (is_real, confidence, class_name, details) if return_details=True.
         """
         if not self.enabled:
-            logger.warning("YOLO model not loaded, returning default (real)")
-            return (True, 1.0, 'real', {}) if return_details else (True, 1.0, 'real')
+            logger.error("YOLO model not loaded")
+            return (False, 0.0, 'error', {}) if return_details else (False, 0.0, 'error')
 
         try:
             h, w = image_array.shape[:2]
@@ -108,8 +110,7 @@ class YOLOSpoofDetector:
                         }
 
             if best_detection is None:
-                logger.debug("No spoof detection found, assuming real")
-                result = (True, 1.0, 'real')
+                result = (False, 0.0, 'no_detection')
                 details = {'detected': False, 'reason': 'no_detection'}
             else:
                 result = (best_detection['is_real'],
@@ -128,8 +129,7 @@ class YOLOSpoofDetector:
 
         except Exception as e:
             logger.error(f"YOLO detection error: {e}")
-            # On error, default to real (fail-open) - same as original
-            result = (True, 0.0, 'error')
+            result = (False, 0.0, 'error')
             details = {'detected': False, 'reason': 'error', 'error': str(e)}
             return result + (details,) if return_details else result
 

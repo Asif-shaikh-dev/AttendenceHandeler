@@ -21,10 +21,7 @@ export default function CapturedPreview({
   fadeAnimation,
   isProcessing,
   processingStep,
-  qualityScore,
   validationResult,
-  duplicateCheckResult,
-  hasFaceRegistered,
   onRetake,
   onRegister,
 }) {
@@ -41,21 +38,21 @@ export default function CapturedPreview({
 
       {!isProcessing && (
         <>
-          {qualityScore !== null && qualityScore !== undefined && (
-            <QualityBadge score={qualityScore} />
+          {validationResult && (
+            <QualityBadge score={validationResult.quality_score} />
           )}
 
           {validationResult && !validationResult.ready && (
             <View style={styles.warningContainer}>
               <Ionicons name="warning" size={20} color="#FF9800" />
               <Text style={styles.warningText}>
-                {validationResult.issues?.join(", ") ||
+                {validationResult.suggestions.join(", ") ||
                   "Image quality could be improved"}
               </Text>
             </View>
           )}
 
-          {duplicateCheckResult && !duplicateCheckResult.is_duplicate && (
+          {validationResult && (
             <View style={styles.successIndicator}>
               <Ionicons name="shield-checkmark" size={20} color={THEME.textColor} />
               <Text style={styles.successText}>No duplicate detected ✓</Text>
@@ -71,14 +68,14 @@ export default function CapturedPreview({
               <Text style={styles.buttonText}>Retake</Text>
             </TouchableOpacity>
 
-            {validationResult && duplicateCheckResult && (
+            {validationResult?.ready && (
               <TouchableOpacity
                 style={[styles.actionButton, styles.registerButton]}
                 onPress={onRegister}
               >
                 <Ionicons name="checkmark-circle" size={20} color={getIconColor()} />
                 <Text style={styles.buttonText}>
-                  {hasFaceRegistered ? "Update" : "Register"}
+                  Register
                 </Text>
               </TouchableOpacity>
             )}
