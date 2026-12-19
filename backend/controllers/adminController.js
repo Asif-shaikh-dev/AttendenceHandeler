@@ -1,0 +1,202 @@
+const bcrypt = require("bcryptjs");
+const AttendAdmin = require("../models/AttendAdmin");
+const AttendSession = require("../models/AttendSession");
+const AttendTeacher = require("../models/AttendTeacher");
+const ClassTeacher = require("../models/ClassTeacher");
+const { lectureCounts } = require("../services/attendance");
+const { signToken } = require("../middleware/auth");
+const { parseClassKey, parseDepartment, sameClass, sameText } = require("../utils/classes");
+const { dayOf } = require("../utils/time");
+const HttpError = require("../utils/httpError");
+const v = require("../utils/validate");
+
+const MAX_CLASSES = 40;
+const DUMMY_HASH = bcrypt.hashSync("no such account", 10);
+
+const currentAdmin = async (req) => {
+  const admin = await AttendAdmin.findOne({ _id: req.user.id, role: req.user.role });
+  if (!admin) throw new HttpError(401, "Account not found. Please log in again");
+  return admin;
+};
+
+const create = async (Model, data, taken) => {
+  try {
+    return await Model.create(data);
+  } catch (err) {
+    if (err.code === 11000) throw new HttpError(409, taken);
+    throw err;
+  }
+};
+
+exports.login = async (req, res) => {
+  const email = v.text(req.body.email, "Email", 200).toLowerCase();
+  if (!["superadmin", "hod"].includes(req.body.role)) throw new HttpError(400, "Choose who you are");
+  if (typeof req.body.password !== "string") throw new HttpError(400, "Password is required");
+
+  const admin = await AttendAdmin.findOne({ email, role: req.body.role }).select("+password");
+  const match = await bcrypt.compare(req.body.password, admin?.password || DUMMY_HASH);
+  if (!admin || !match) throw new HttpError(401, "Wrong email or password");
+  res.json({
+    token: signToken(admin._id, admin.role),
+    user: { name: admin.name, email: admin.email, department: admin.department },
+  });
+};
+
+// ---- Super admin: HODs ----
+
+const findHod = async (req) => {
+  const hod = await AttendAdmin.findOne({ _id: v.objectId(req.params.id, "HOD"), role: "hod" });
+  if (!hod) throw new HttpError(404, "HOD not found");
+  return hod;
+};
+
+exports.listHods = async (req, res) => {
+  await currentAdmin(req);
+  res.json({ hods: await AttendAdmin.find({ role: "hod" }).sort({ department: 1, name: 1 }).lean() });
+};
+
+exports.addHod = async (req, res) => {
+  await currentAdmin(req);
+  const data = {
+    name: v.text(req.body.name, "Name"),
+    email: v.staffEmail(req.body.email),
+    department: parseDepartment(req.body.department),
+    password: await bcrypt.hash(v.newPassword(req.body.password), 10),
+    role: "hod",
+  };
+  await create(AttendAdmin, data, "This email is already an HOD");
+  res.status(201).json({ message: "HOD added" });
+};
+
+exports.setHodPassword = async (req, res) => {
+  await currentAdmin(req);
+  const hod = await findHod(req);
+  hod.password = await bcrypt.hash(v.newPassword(req.body.password), 10);
+  await hod.save();
+  res.json({ message: "New password saved" });
+};
+
+exports.removeHod = async (req, res) => {
+  await currentAdmin(req);
+  await (await findHod(req)).deleteOne();
+  res.json({ message: "HOD removed" });
+};
+
+// ---- HOD: teachers of the department ----
+
+// Any teacher can be given a class here, because some teach in several departments.
+const findTeacher = async (id) => {
+  const teacher = await AttendTeacher.findById(v.objectId(id, "teacher"));
+  if (!teacher) throw new HttpError(404, "Teacher not found");
+  return teacher;
+};
+
+// Password and removal belong to the HOD of the teacher's own department.
+const findOwnTeacher = async (req) => {
+  const hod = await currentAdmin(req);
+  const teacher = await findTeacher(req.params.id);
+  if (teacher.department !== hod.department) throw new HttpError(403, "This teacher belongs to another department");
+  return teacher;
+};
+
+const requireOwnDepartment = async (req) => {
+  const hod = await currentAdmin(req);
+  const key = parseClassKey({ ...req.body, department: hod.department });
+  return { hod, key };
+};
+
+exports.listTeachers = async (req, res) => {
+  const { department } = await currentAdmin(req);
+  const [teachers, classTeachers] = await Promise.all([
+    AttendTeacher.find().select("name email department classes").sort({ name: 1 }).lean(),
+    ClassTeacher.find({ department }).populate("teacher", "name").lean(),
+  ]);
+  res.json({
+    department,
+    teachers: teachers.map((t) => ({
+      id: t._id, name: t.name, email: t.email, own: t.department === department,
+      classes: (t.classes || []).filter((c) => c.department === department),
+    })),
+    classTeachers: classTeachers.filter((c) => c.teacher)
+      .map((c) => ({ year: c.year, division: c.division, teacherId: c.teacher._id, name: c.teacher.name })),
+  });
+};
+
+exports.addTeacher = async (req, res) => {
+  const { department } = await currentAdmin(req);
+  const email = v.staffEmail(req.body.email);
+  const teacher = await create(AttendTeacher, {
+    name: v.text(req.body.name, "Name"),
+    email,
+    teacherId: email,
+    department,
+    password: await bcrypt.hash(v.newPassword(req.body.password), 10),
+  }, "This teacher already has an account. Find them under All teachers");
+  res.status(201).json({ message: "Teacher added", id: teacher._id });
+};
+
+exports.setTeacherPassword = async (req, res) => {
+  const teacher = await findOwnTeacher(req);
+  teacher.password = await bcrypt.hash(v.newPassword(req.body.password), 10);
+  await teacher.save();
+  res.json({ message: "New password saved" });
+};
+
+exports.removeTeacher = async (req, res) => {
+  const teacher = await findOwnTeacher(req);
+  if (await AttendSession.exists({ teacherId: teacher.teacherId })) {
+    throw new HttpError(409, "This teacher has taken lectures, so the account must stay. Remove their classes instead");
+  }
+  await ClassTeacher.deleteMany({ teacher: teacher._id });
+  await teacher.deleteOne();
+  res.json({ message: "Teacher removed" });
+};
+
+exports.assignClass = async (req, res) => {
+  const { key } = await requireOwnDepartment(req);
+  const teacher = await findTeacher(req.params.id);
+  const added = { subject: v.text(req.body.subject, "Subject", 50), ...key };
+  if (teacher.classes.some((c) => sameClass(c, added))) throw new HttpError(409, "The teacher already has this class");
+  if (teacher.classes.length >= MAX_CLASSES) throw new HttpError(400, `A teacher can have up to ${MAX_CLASSES} classes`);
+
+  // "java" and "Java" must not become two subjects.
+  const others = await AttendTeacher.find({ "classes.department": key.department }).select("classes").lean();
+  const known = others.flatMap((t) => t.classes)
+    .find((c) => c.department === key.department && sameText(c.subject, added.subject));
+  if (known) added.subject = known.subject;
+
+  teacher.classes.push(added);
+  await teacher.save();
+  res.status(201).json({ message: "Class given" });
+};
+
+exports.unassignClass = async (req, res) => {
+  const { key } = await requireOwnDepartment(req);
+  const teacher = await findTeacher(req.params.id);
+  const removed = { subject: v.text(req.body.subject, "Subject", 50), ...key };
+  teacher.classes = teacher.classes.filter((c) => !sameClass(c, removed));
+  await teacher.save();
+  res.json({ message: "Class taken away" });
+};
+
+// Without a teacherId the class has no class teacher.
+exports.setClassTeacher = async (req, res) => {
+  const { key } = await requireOwnDepartment(req);
+  if (!req.body.teacherId) {
+    await ClassTeacher.deleteOne(key);
+    return res.json({ message: "Class teacher removed" });
+  }
+  const teacher = await findTeacher(req.body.teacherId);
+  await ClassTeacher.updateOne(key, { $set: { teacher: teacher._id } }, { upsert: true });
+  return res.json({ message: `${teacher.name} is now the class teacher` });
+};
+
+// How many students came to each lecture of the department. Used for the graphs.
+exports.lectures = async (req, res) => {
+  const { department } = await currentAdmin(req);
+  const days = [7, 30, 90].includes(Number(req.query.days)) ? Number(req.query.days) : 30;
+  const sessions = await AttendSession.find({
+    department, openedAt: { $ne: null }, date: { $gte: dayOf(new Date(Date.now() - days * 24 * 60 * 60 * 1000)) },
+  }).sort({ openedAt: 1 }).lean();
+  res.json({ department, lectures: await lectureCounts(sessions) });
+};

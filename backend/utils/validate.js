@@ -14,6 +14,15 @@ exports.email = (value) => {
   return email;
 };
 
+// firstname.lastname@mce.com. A number is allowed for two people with the same name.
+exports.staffEmail = (value) => {
+  const email = exports.email(value);
+  if (!/^[a-z]+\.[a-z]+\d*@mce\.com$/.test(email)) {
+    throw new HttpError(400, "Use the college email: firstname.lastname@mce.com");
+  }
+  return email;
+};
+
 exports.newPassword = (value) => {
   if (typeof value !== "string" || value.length < 8 || Buffer.byteLength(value) > 72) {
     throw new HttpError(400, "Password must be 8 to 72 characters");

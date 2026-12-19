@@ -4,10 +4,12 @@ const teacherSchema = new mongoose.Schema({
   name: { type: String, required: true },
   email: { type: String, required: true },
   password: { type: String, required: true, select: false },
-  subject: { type: String, required: true },
   teacherId: { type: String, required: true },
-  department: String, // older accounts get this from scripts/migrate.js
-  year: { type: String, required: true },
+  department: String, // the HOD of this department manages the account
+  // Only from the registration form. What the teacher teaches is in `classes`, set by the HOD.
+  subject: String,
+  year: String,
+  classes: [{ _id: false, subject: String, department: String, year: String, division: String }],
 });
 
 teacherSchema.index({ email: 1 }, { unique: true });

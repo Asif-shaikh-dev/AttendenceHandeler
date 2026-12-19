@@ -15,6 +15,7 @@ router.post("/login", json, loginLimit, student.loginStudent);
 
 router.get("/me", auth, student.getMe);
 router.get("/me/attendance-stats", auth, student.getStats);
+router.get("/me/calendar", auth, student.getCalendar);
 
 router.get("/me/face", auth, student.faceStatus);
 router.post("/me/face/validate", photo, student.validateFace);

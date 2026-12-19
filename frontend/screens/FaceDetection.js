@@ -1,135 +1,62 @@
-import React from "react";
-import {
-  View,
-  Text,
-  StyleSheet,
-  SafeAreaView,
-  ActivityIndicator,
-  Platform,
-  KeyboardAvoidingView,
-} from "react-native";
-import { useNavigation } from "@react-navigation/native";
-import { useCameraPermissions } from "expo-camera";
-import { LinearGradient } from "expo-linear-gradient";
+import React from 'react';
+import { View } from 'react-native';
+import { useNavigation } from '@react-navigation/native';
+import useCameraControls from '../hooks/useCameraControls';
+import useStudentRegistration from '../hooks/useStudentRegistration';
+import useFaceRegistration from '../hooks/useFaceRegistration';
+import CameraPage, { Shutter } from '../components/CameraPage';
+import { Button, Empty, Screen, TopBar, Txt } from '../components/ui';
 
-import { THEME, getIconColor } from "../theme/theme2";
-
-import { usePulseAnimation, useFadeIn } from "../hooks/useAnimations";
-import useCameraControls from "../hooks/useCameraControls";
-import useStudentRegistration from "../hooks/useStudentRegistration";
-import useFaceRegistration from "../hooks/useFaceRegistration";
-
-import PermissionRequest from "../components/face/PermissionRequest";
-import StatusBadge from "../components/face/StatusBadge";
-import CameraPreview from "../components/face/CameraPreview";
-import CameraControls from "../components/face/CameraControls";
-import CapturedPreview from "../components/face/CapturedPreview";
-
-export default function EnhancedSecureFaceRegistrationScreen() {
+export default function FaceDetection() {
   const navigation = useNavigation();
-  const [permission, requestPermission] = useCameraPermissions();
-
-  const pulseAnimation = usePulseAnimation();
-  const { fadeAnimation, fadeIn } = useFadeIn();
   const camera = useCameraControls();
   const faceStatus = useStudentRegistration();
-
-  const registration = useFaceRegistration({
+  const face = useFaceRegistration({
     cameraRef: camera.cameraRef,
     facing: camera.facing,
     remountCamera: camera.remountCamera,
-    fadeIn,
     onRegistered: () => navigation.goBack(),
   });
+  const result = face.validationResult;
 
-  if (!permission) {
+  if (faceStatus === 'registered') {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color={getIconColor(0.8)} />
-      </View>
+      <Screen>
+        <TopBar onBack={() => navigation.goBack()} />
+        <Empty icon="checkmark-circle-outline" title="Your face is registered" text="To change it, ask your teacher to reset it first." />
+      </Screen>
     );
   }
 
-  if (!permission.granted) {
-    return <PermissionRequest onRequest={requestPermission} />;
-  }
-
   return (
-    <LinearGradient colors={THEME.gradientColors} style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        <KeyboardAvoidingView
-          style={{ flex: 1 }}
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
-          keyboardVerticalOffset={Platform.OS === "ios" ? 0 : 20}
-        >
-          <View style={styles.header}>
-            <Text style={styles.title}>Secure Face Registration</Text>
-            <Text style={styles.subtitle}>
-              {faceStatus === "registered"
-                ? "To change it, ask your teacher to reset it first"
-                : "Register your face for attendance"}
-            </Text>
+    <CameraPage
+      title="Register your face"
+      subtitle="You do this once"
+      camera={camera}
+      photo={face.capturedImage}
+      onBack={() => navigation.goBack()}
+      hint={face.processingStep
+        ? { text: face.processingStep }
+        : !face.capturedImage && { text: 'Look straight at the camera, in good light' }}
+    >
+      {result && !face.isProcessing ? (
+        <>
+          <Txt color="#FFFFFF" center>
+            {result.ready
+              ? 'This photo is clear. Use it?'
+              : result.suggestions?.join('. ') || 'This photo is not clear enough. Take another one.'}
+          </Txt>
+          <View style={{ flexDirection: 'row', gap: 10 }}>
+            <Button title="Take again" kind="plain" onPress={face.restartCamera} style={{ flex: 1 }} />
+            {result.ready && <Button title="Use this photo" onPress={face.registerFaceWithBackend} style={{ flex: 1 }} />}
           </View>
-
-          <StatusBadge status={faceStatus} />
-
-          {registration.capturedImage ? (
-            <CapturedPreview
-              capturedImage={registration.capturedImage}
-              fadeAnimation={fadeAnimation}
-              isProcessing={registration.isProcessing}
-              processingStep={registration.processingStep}
-              validationResult={registration.validationResult}
-              onRetake={registration.restartCamera}
-              onRegister={registration.registerFaceWithBackend}
-            />
-          ) : (
-            faceStatus !== "registered" && <View style={styles.cameraSection}>
-              <CameraPreview
-                cameraRef={camera.cameraRef}
-                cameraKey={camera.cameraKey}
-                cameraReady={camera.cameraReady}
-                facing={camera.facing}
-                pulseAnimation={pulseAnimation}
-                processingStep={registration.processingStep}
-                isProcessing={registration.isProcessing}
-              />
-              <CameraControls
-                isProcessing={registration.isProcessing}
-                cameraReady={camera.cameraReady}
-                onCapture={registration.takePicture}
-                onToggleFacing={camera.toggleFacing}
-              />
-            </View>
-          )}
-        </KeyboardAvoidingView>
-      </SafeAreaView>
-    </LinearGradient>
+        </>
+      ) : (
+        <>
+          <Txt color="#D9D9E0" center>Take off your mask, and your glasses if you can.</Txt>
+          <Shutter onPress={face.takePicture} busy={face.isProcessing} disabled={!camera.cameraReady} />
+        </>
+      )}
+    </CameraPage>
   );
 }
-
-const styles = StyleSheet.create({
-  container: { flex: 1 },
-  safeArea: { flex: 1, paddingTop: 40 },
-  loadingContainer: { flex: 1, justifyContent: "center", alignItems: "center" },
-  header: {
-    paddingHorizontal: 20,
-    paddingTop: 10,
-    paddingBottom: 10,
-    alignItems: "center",
-  },
-  title: {
-    fontSize: 24,
-    fontWeight: "bold",
-    color: THEME.textColor,
-    marginBottom: 5,
-    textAlign: "center",
-  },
-  subtitle: {
-    fontSize: 14,
-    color: THEME.textSecondary,
-    textAlign: "center",
-    lineHeight: 18,
-  },
-  cameraSection: { flex: 1, paddingHorizontal: 20, justifyContent: "center" },
-});

@@ -9,6 +9,7 @@ if (process.env.TRUST_PROXY) app.set("trust proxy", Number(process.env.TRUST_PRO
 app.get("/", (req, res) => res.send("OK"));
 app.use("/api/students", require("./routes/studentRoutes"));
 app.use("/api/teachers", require("./routes/teacherRoutes"));
+app.use("/api/admin", require("./routes/adminRoutes"));
 app.use("/api/sessions", require("./routes/sessions"));
 
 app.use((req, res) => res.status(404).json({ message: "Not found" }));

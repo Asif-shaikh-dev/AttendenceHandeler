@@ -11,6 +11,8 @@ if (problems.length) {
 }
 
 const app = require("./app");
+const { syncSuperAdmin } = require("./services/superAdmin");
+const { finalizeOverdue } = require("./services/finalize");
 
 // Unique indexes cannot be built while duplicates exist. Say so instead of failing silently.
 for (const model of Object.values(mongoose.models)) {
@@ -22,7 +24,14 @@ for (const model of Object.values(mongoose.models)) {
 const port = process.env.PORT || 5000;
 mongoose
   .connect(process.env.MONGO_URI)
+  // Replaced by one_open_lecture: the old one blocked two classes with the same division.
+  .then(() => mongoose.connection.collection("attendsessions").dropIndex("one_open_session").catch(() => {}))
+  .then(syncSuperAdmin)
   .then(() => app.listen(port, () => console.log(`Server running on port ${port}`)))
+  .then(() => {
+    finalizeOverdue();
+    setInterval(finalizeOverdue, 5 * 60 * 1000);
+  })
   .catch((err) => {
     console.error("MongoDB connection failed:", err.message);
     process.exit(1);

@@ -1,27 +1,93 @@
 import React from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { Ionicons } from '@expo/vector-icons';
+import { FONT, forAdmin, forStudent, forTeacher, useTheme } from '../theme';
 import AuthScreen from '../screens/AuthScreen';
-import QRScannerScreen from '../screens/QRScannerScreen';
+import StudentHome from '../screens/StudentHome';
+import StudentCalendar from '../screens/StudentCalendar';
+import StudentProfile from '../screens/StudentProfile';
+import MarkAttendance from '../screens/MarkAttendance';
+import FaceDetection from '../screens/FaceDetection';
 import TeacherLogin from '../screens/TeacherLogin';
-import TeacherQR from '../screens/TeacherQR';
-import TeacherHistoryScreen from '../screens/TeacherHistoryScreen';
 import RegisterTeacher from '../screens/RegisterTeacher';
-import FaceApp from '../screens/FaceDetection';
-import SelectClass from '../screens/SelectClass';
+import TeacherHome from '../screens/TeacherHome';
+import ClassAttendance from '../screens/ClassAttendance';
+import ClassHistory from '../screens/ClassHistory';
+import ClassStudents from '../screens/ClassStudents';
+import SuperAdminHome from '../screens/SuperAdminHome';
+import HodOverview from '../screens/HodOverview';
+import HodTeachers from '../screens/HodTeachers';
+import HodTeacher from '../screens/HodTeacher';
+import HodClassTeachers from '../screens/HodClassTeachers';
 
 const Stack = createNativeStackNavigator();
+const Tab = createBottomTabNavigator();
+
+const tab = (icon) => ({
+  tabBarIcon: ({ color, focused }) => <Ionicons name={focused ? icon : `${icon}-outline`} size={23} color={color} />,
+});
+
+// A set of pages with the bar at the bottom: { Name: [component, icon] }
+const makeTabs = (pages) => function Pages() {
+  const theme = useTheme();
+  return (
+    <Tab.Navigator
+      screenOptions={{
+        headerShown: false,
+        animation: 'shift',
+        sceneStyle: { backgroundColor: theme.bg },
+        tabBarActiveTintColor: theme.primary,
+        tabBarInactiveTintColor: theme.muted,
+        tabBarLabelStyle: { fontFamily: FONT.semibold, fontSize: 12 },
+        tabBarStyle: { backgroundColor: theme.surface, borderTopColor: theme.border },
+      }}
+    >
+      {Object.entries(pages).map(([name, [component, icon]]) => (
+        <Tab.Screen key={name} name={name} component={component} options={tab(icon)} />
+      ))}
+    </Tab.Navigator>
+  );
+};
+
+const StudentTabs = makeTabs({
+  Home: [StudentHome, 'home'],
+  Calendar: [StudentCalendar, 'calendar'],
+  Profile: [StudentProfile, 'person'],
+});
+const HodTabs = makeTabs({
+  Attendance: [HodOverview, 'bar-chart'],
+  Teachers: [HodTeachers, 'people'],
+  'Class teachers': [HodClassTeachers, 'ribbon'],
+});
+
+// Made once, outside the component: a new wrapper on every render would reset the screen.
+const student = {
+  Auth: forStudent(AuthScreen),
+  Student: forStudent(StudentTabs),
+  MarkAttendance: forStudent(MarkAttendance),
+  Face: forStudent(FaceDetection),
+};
+const teacher = {
+  TeacherLogin: forTeacher(TeacherLogin),
+  TeacherHome: forTeacher(TeacherHome),
+  ClassAttendance: forTeacher(ClassAttendance),
+  ClassHistory: forTeacher(ClassHistory),
+  ClassStudents: forTeacher(ClassStudents),
+};
+const admin = {
+  SuperAdminHome: forAdmin(SuperAdminHome),
+  Hod: forAdmin(HodTabs),
+  HodTeacher: forAdmin(HodTeacher),
+};
 
 export default function AppNavigator() {
   return (
-    <Stack.Navigator initialRouteName="Auth" screenOptions={{ animation: 'fade', headerShown: false }}>
-      <Stack.Screen name="Auth" component={AuthScreen} />
-      <Stack.Screen name="QRScanner" component={QRScannerScreen} />
-      <Stack.Screen name="TeacherLogin" component={TeacherLogin} />
+    <Stack.Navigator initialRouteName="Auth" screenOptions={{ animation: 'slide_from_right', headerShown: false }}>
+      {Object.entries({ ...student, ...teacher, ...admin }).map(([name, component]) => (
+        <Stack.Screen key={name} name={name} component={component} />
+      ))}
       <Stack.Screen name="RegisterTeacher" component={RegisterTeacher} />
-      <Stack.Screen name="TeacherQR" component={TeacherQR} />
-      <Stack.Screen name="AttendanceList" component={TeacherHistoryScreen} />
-      <Stack.Screen name="Face" component={FaceApp} />
-      <Stack.Screen name="SelectClass" component={SelectClass} />
     </Stack.Navigator>
   );
 }

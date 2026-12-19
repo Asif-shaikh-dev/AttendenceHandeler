@@ -4,7 +4,10 @@ const AttendLog = require("../models/AttendLog");
 const AttendSession = require("../models/AttendSession");
 const Template = require("../models/TeacherStudentTemplate");
 const face = require("../services/faceService");
-const { studentStats } = require("../services/attendance");
+const AttendTeacher = require("../models/AttendTeacher");
+const { studentStats, studentCalendar } = require("../services/attendance");
+const { admissionSubjects, takesSubject } = require("../services/classList");
+const { parseClassKey } = require("../utils/classes");
 const { signToken } = require("../middleware/auth");
 const { parseLocation, distanceMeters, MAX_DISTANCE_METERS } = require("../utils/location");
 const { isValidCode } = require("../utils/qr");
@@ -24,11 +27,7 @@ exports.registerStudent = async (req, res) => {
   const email = v.email(req.body.email);
   const password = v.newPassword(req.body.password);
   const roll = v.rollNo(req.body.rollNo);
-  const classKey = {
-    department: v.text(req.body.department, "Department", 30),
-    year: v.text(req.body.year, "Year", 10),
-    division: v.text(req.body.division, "Division", 10),
-  };
+  const classKey = parseClassKey(req.body);
 
   const templates = await Template.find(classKey).lean();
   if (!templates.length) throw new HttpError(404, "No class list found for this year, division and department");
@@ -64,7 +63,34 @@ exports.loginStudent = async (req, res) => {
   res.json({ token: signToken(student._id, "student"), student: safe });
 };
 
-exports.getMe = async (req, res) => res.json(await currentStudent(req));
+// The profile, with the subjects chosen at admission. Until the office enters those,
+// the subjects taught to the class are shown instead.
+exports.getMe = async (req, res) => {
+  const student = await currentStudent(req);
+  const { department, year, division } = student;
+  const [chosen, teachers] = await Promise.all([
+    admissionSubjects(student),
+    AttendTeacher.find({ classes: { $elemMatch: { department, year, division } } }).select("name classes").lean(),
+  ]);
+  const taught = new Map();
+  for (const t of teachers) {
+    for (const c of t.classes) {
+      if (c.department === department && c.year === year && c.division === division) taught.set(c.subject, t.name);
+    }
+  }
+  const teacherOf = (subject) => [...taught].find(([name]) => takesSubject([name], subject))?.[1] || "";
+  res.json({
+    ...student.toObject(),
+    subjects: (chosen.length ? chosen : [...taught.keys()]).map((name) => ({ name, teacher: teacherOf(name) })),
+    subjectsFromAdmission: chosen.length > 0,
+  });
+};
+
+exports.getCalendar = async (req, res) => {
+  const { month } = req.query;
+  if (typeof month !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new HttpError(400, "Invalid month");
+  res.json(await studentCalendar(await currentStudent(req), month));
+};
 
 exports.getStats = async (req, res) =>
   res.json({ success: true, ...(await studentStats(await currentStudent(req))) });
@@ -115,6 +141,9 @@ const checkAttendanceRules = async (req) => {
   if (["department", "year", "division"].some((k) => session[k] !== student[k])) {
     throw new HttpError(403, "This session is not for your class");
   }
+  if (!takesSubject(await admissionSubjects(student), session.subject)) {
+    throw new HttpError(403, "You do not take this subject");
+  }
   if (!session.isOpen || session.closesAt <= new Date()) {
     throw new HttpError(410, "Attendance is closed for this session");
   }
@@ -129,6 +158,10 @@ const checkAttendanceRules = async (req) => {
 };
 
 const saveAttendance = async ({ student, session, location, distance }, attendanceMethod, res) => {
+  // The face check takes a few seconds; the teacher may have finalized in between.
+  if (!(await AttendSession.exists({ _id: session._id, finalizedAt: null }))) {
+    throw new HttpError(410, "Attendance is closed for this session");
+  }
   try {
     await AttendLog.create({
       studentId: String(student._id),

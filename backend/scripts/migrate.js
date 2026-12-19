@@ -81,6 +81,21 @@ async function migrate(db, { apply = false, departments = {}, log = console.log 
     else conflict(`teacher ${t.teacherId} (${t.name}) has no department. Use --department=${t.teacherId}:BSC_CS`);
   }
 
+  // Teachers can only use classes on their own list, so fill it from the lectures they already took.
+  const pastSessions = await sessions.find({}).toArray();
+  const departmentBySession = new Map(plans.map(({ s, department }) => [String(s._id), department]));
+  for (const t of allTeachers) {
+    if (t.classes?.length) continue;
+    const classes = new Map();
+    for (const s of pastSessions.filter((x) => x.teacherId === t.teacherId && x.openedAt !== null)) {
+      const department = s.department || departmentBySession.get(String(s._id)) || t.department;
+      if (!department || !s.year || !s.division || !s.subject) continue;
+      const item = { subject: s.subject, department, year: s.year, division: s.division };
+      classes.set(Object.values(item).join("|"), item);
+    }
+    if (classes.size) await update(teachers, t._id, { classes: [...classes.values()] });
+  }
+
   let empty = 0;
   for (const { s, department, openedAt } of plans) {
     if (!openedAt) empty += 1;
@@ -103,7 +118,9 @@ async function migrate(db, { apply = false, departments = {}, log = console.log 
 
   if (apply) {
     const names = (await sessions.indexes().catch(() => [])).map((i) => i.name);
-    if (names.includes(OLD_INDEX)) await sessions.dropIndex(OLD_INDEX);
+    for (const old of [OLD_INDEX, "one_open_session"]) {
+      if (names.includes(old)) await sessions.dropIndex(old);
+    }
     if (!result.conflicts.some((c) => c.includes("face records"))) {
       await faces.createIndex({ studentId: 1 }, { unique: true });
     }

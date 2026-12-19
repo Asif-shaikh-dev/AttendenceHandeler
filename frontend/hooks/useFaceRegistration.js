@@ -6,7 +6,7 @@ import { validateFace, registerFace } from '../services/faceService';
 import { captureFacePhoto } from '../utils/imageUtils';
 
 // The capture -> validate -> register flow.
-export default function useFaceRegistration({ cameraRef, facing, remountCamera, fadeIn, onRegistered }) {
+export default function useFaceRegistration({ cameraRef, facing, remountCamera, onRegistered }) {
   const [isProcessing, setIsProcessing] = useState(false);
   const [capturedImage, setCapturedImage] = useState(null);
   const [validationResult, setValidationResult] = useState(null);
@@ -43,7 +43,6 @@ export default function useFaceRegistration({ cameraRef, facing, remountCamera, 
       if (!cameraRef.current) return;
       const photo = await captureFacePhoto(cameraRef, facing);
       setCapturedImage(photo);
-      fadeIn();
 
       setProcessingStep('Checking the photo...');
       setValidationResult(await validateFace(photo.base64));
@@ -54,8 +53,8 @@ export default function useFaceRegistration({ cameraRef, facing, remountCamera, 
       await registerFace(capturedImage.base64);
       Toast.show({
         type: 'success',
-        text1: 'Face Registered Successfully!',
-        text2: 'You can now use face recognition for attendance',
+        text1: 'Your face is registered',
+        text2: 'You can now mark attendance with your face',
         visibilityTime: 4000,
       });
       onRegistered();

@@ -4,6 +4,7 @@ import { getSession } from '../utils/session';
 import { logout } from '../navigation/navigationRef';
 
 const baseURL = process.env.EXPO_PUBLIC_API_URL; // see .env.example
+console.log(baseURL,"this is base url")
 if (!baseURL) throw new Error('EXPO_PUBLIC_API_URL is not set. Copy .env.example to .env');
 
 const api = axios.create({ baseURL, timeout: 40000 });

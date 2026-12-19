@@ -19,6 +19,12 @@ const Teacher = require("../models/AttendTeacher");
 const Session = require("../models/AttendSession");
 const Log = require("../models/AttendLog");
 const Template = require("../models/TeacherStudentTemplate");
+const Admin = require("../models/AttendAdmin");
+const ClassTeacher = require("../models/ClassTeacher");
+const { finalizeOverdue } = require("../services/finalize");
+const { syncSuperAdmin } = require("../services/superAdmin");
+const emailService = require("../services/emailService");
+const { parseList, importList } = require("../scripts/import-class-list");
 
 const HERE = { latitude: 18.52, longitude: 73.85, accuracy: 10 };
 const PHOTO = "x".repeat(200_000); // bigger than Express's default limit
@@ -57,20 +63,24 @@ after(async () => {
 });
 
 let teacher, student;
+const DBMS = { subject: "DBMS", department: "BSC_CS", year: "FY", division: "A" };
+const ENGLISH = { subject: "English", department: "JR_SCIENCE", year: "11", division: "C" };
+const q = (o) => new URLSearchParams(o).toString();
 beforeEach(async () => {
   await mongoose.connection.dropDatabase();
-  for (const m of [Student, Teacher, Session, Log, Template]) await m.createIndexes();
+  for (const m of [Student, Teacher, Session, Log, Template, Admin, ClassTeacher]) await m.createIndexes();
   face = { status: 200, body: { success: true } };
   faceCalls = [];
   await Template.create({ department: "BSC_CS", year: "FY", division: "A", students: [1, 5, 6].map((r) => ({ name: `S${r}`, rollNo: r })) });
-  await Teacher.create({ name: "T", email: "t@x.in", password: hash, subject: "DBMS", teacherId: "T001", department: "BSC_CS", year: "FY" });
+  await Teacher.create({ name: "T", email: "t@x.in", password: hash, subject: "DBMS", teacherId: "T001", department: "BSC_CS", year: "FY", classes: [DBMS, ENGLISH] });
   await Student.create({ name: "Asha", email: "a@x.in", password: hash, department: "BSC_CS", year: "FY", division: "A", rollNo: "5" });
   teacher = (await api("POST", "/teachers/login", null, { email: "t@x.in", password: "password1" })).body.token;
   student = (await api("POST", "/students/login", null, { email: "A@x.in", password: "password1" })).body.token;
 });
 
 const start = async (extra) =>
-  (await api("POST", "/teachers/sessions/start", teacher, { division: "A", location: HERE, ...extra })).body.session;
+  (await api("POST", "/teachers/sessions/start", teacher, { ...DBMS, location: HERE, ...extra })).body.session;
+const stop = (id) => api("POST", `/teachers/sessions/${id}/stop`, teacher);
 const mark = (sessionId, extra) =>
   api("POST", "/students/face-attendance", student, { sessionId, imageData: PHOTO, location: HERE, ...extra });
 
@@ -122,7 +132,6 @@ test("other departments and divisions are kept apart", async () => {
   assert.deepEqual((await api("GET", "/sessions/active", other)).body, []);
   assert.equal((await api("POST", "/students/face-attendance", other, { sessionId: s.sessionId, imageData: PHOTO, location: HERE })).status, 403);
   assert.equal((await api("GET", "/students/me/attendance-stats", other)).body.overall.totalClasses, 0);
-  assert.equal((await api("GET", "/teachers/sessions/current?division=B", teacher)).body.session, null);
 });
 
 test("QR attendance works with the current code only", async () => {
@@ -136,14 +145,18 @@ test("QR attendance works with the current code only", async () => {
 });
 
 test("only opened lectures count, and reopening is not a second lecture", async () => {
-  await api("GET", "/teachers/sessions/current?division=A", teacher);
+  await api("GET", `/teachers/classes/overview?${q(DBMS)}`, teacher);
   assert.equal(await Session.countDocuments(), 0);
   const first = await start();
   await mark(first.sessionId);
-  await api("POST", "/teachers/sessions/stop", teacher, { division: "A" });
+  await stop(first.sessionId);
   assert.equal((await start()).sessionId, first.sessionId);
-  await api("POST", "/teachers/sessions/stop", teacher, { division: "A" });
-  assert.notEqual((await start({ newLecture: true })).sessionId, first.sessionId);
+  await stop(first.sessionId);
+  const second = await start({ newLecture: true });
+  assert.notEqual(second.sessionId, first.sessionId);
+  const total = async () => (await api("GET", "/students/me/attendance-stats", student)).body.overall.totalClasses;
+  assert.equal(await total(), 1); // still open, so nobody is absent yet
+  await stop(second.sessionId);
   const { overall } = (await api("GET", "/students/me/attendance-stats", student)).body;
   assert.deepEqual([overall.attendedClasses, overall.totalClasses, overall.percentage], [1, 2, "50.0"]);
 });
@@ -165,10 +178,10 @@ test("last year's lectures do not change this year's percentage", async () => {
 
 test("history is newest first, has the full class, and uses the 75% rule", async () => {
   await mark((await start()).sessionId);
-  const { body } = await api("GET", "/teachers/history?division=A", teacher);
+  const { body } = await api("GET", `/teachers/history?${q(DBMS)}`, teacher);
   assert.deepEqual(body.history[0].students.map((s) => [s.rollNo, s.status]), [[1, "A"], [5, "P"], [6, "A"]]);
   assert.deepEqual(body.defaulters.map((d) => d.rollNo), [1, 6]);
-  assert.equal((await api("GET", "/teachers/history?division=A&from=bad", teacher)).status, 400);
+  assert.equal((await api("GET", `/teachers/history?${q(DBMS)}&from=bad`, teacher)).status, 400);
 });
 
 test("registration treats 5 and 05 as one roll number and email as unique", async () => {
@@ -182,14 +195,15 @@ test("registration treats 5 and 05 as one roll number and email as unique", asyn
   assert.equal((await Student.findOne({ email: "n@x.in" })).rollNo, "6");
 });
 
-test("teachers need the registration code; the class list accepts each roll once", async () => {
-  const reg = (registrationCode) => api("POST", "/teachers/register", null, { registrationCode, name: "U", email: "u@x.in",
+test("teachers need the registration code and a college email", async () => {
+  const reg = (registrationCode, email = "uma.shah@mce.com") => api("POST", "/teachers/register", null, { registrationCode, name: "U", email,
     password: "password1", subject: "C", teacherId: "T002", department: "BSC_CS", year: "FY" });
   assert.equal((await reg("nope")).status, 403);
   assert.equal((await reg(undefined)).status, 403);
-  assert.equal((await reg("staff-code")).status, 201);
-  const add = (rollNo) => api("POST", "/teachers/template-students", teacher, { division: "A", name: "New", rollNo });
-  assert.deepEqual([(await add(7)).status, (await add("07")).status], [201, 409]);
+  for (const bad of ["uma@mce.com", "uma.shah@gmail.com", "uma.shah@mce.com.evil.in"]) {
+    assert.equal((await reg("staff-code", bad)).status, 400, bad);
+  }
+  assert.equal((await reg("staff-code", "Uma.Shah@mce.com")).status, 201);
 });
 
 test("no password hash leaves the server and login resists injection", async () => {
@@ -234,6 +248,288 @@ test("migration previews safely, then repairs old data", async () => {
   assert.deepEqual([held.department, held.academicYear, held.openedAt.toISOString()], ["BSC_CS", "2025-26", "2026-03-01T05:00:00.000Z"]);
   assert.equal(unused.openedAt, null);
   assert.equal((await db.collection("attendteachers").findOne({ teacherId: "T2" })).department, "BCOM");
+  assert.deepEqual((await db.collection("attendteachers").findOne({ teacherId: "T1" })).classes,
+    [{ subject: "X", department: "BSC_CS", year: "FY", division: "A" }]);
   assert.ok(!(await db.collection("attendsessions").indexes()).some((i) => i.name.includes("subject")));
   assert.equal((await migrate(db, { log })).changes, 0);
+});
+
+// ---- Classes, manual attendance, finalizing and emails ----
+
+const roster = async (id) => (await api("GET", `/teachers/sessions/${id}/roster`, teacher)).body.students;
+const manual = (id, marks) => api("POST", `/teachers/sessions/${id}/manual`, teacher, { marks });
+const finalize = (id, token = teacher) => api("POST", `/teachers/sessions/${id}/finalize`, token);
+const until = async (check) => {
+  for (let i = 0; i < 100; i += 1) {
+    if (await check()) return;
+    await new Promise((r) => setTimeout(r, 20));
+  }
+  assert.fail("timed out");
+};
+const withMail = async (sendMail, run) => {
+  const names = { SMTP_HOST: "x", SMTP_USER: "x", SMTP_PASS: "x", SENDER_EMAIL: "college@x.in" };
+  Object.assign(process.env, names);
+  emailService.useTransporter({ sendMail });
+  try { await run(); } finally {
+    for (const n of Object.keys(names)) delete process.env[n];
+    emailService.useTransporter(null);
+  }
+};
+
+test("a teacher can only open classes they teach", async () => {
+  const wrong = { ...DBMS, division: "B" };
+  assert.equal((await api("POST", "/teachers/sessions/start", teacher, { ...wrong, location: HERE })).status, 403);
+  assert.equal((await api("GET", `/teachers/classes/overview?${q(wrong)}`, teacher)).status, 403);
+  assert.equal((await api("GET", `/teachers/history?${q(wrong)}`, teacher)).status, 403);
+  assert.equal(await Session.countDocuments(), 0);
+  assert.equal((await api("POST", "/teachers/classes", teacher, wrong)).status, 404); // only the HOD gives classes
+});
+
+test("two classes with the same division can be open together", async () => {
+  await Teacher.updateOne({ teacherId: "T001" }, { $push: { classes: { ...DBMS, year: "SY" } } });
+  const a = await start();
+  const b = await start({ year: "SY" });
+  assert.notEqual(a.sessionId, b.sessionId);
+  assert.equal((await api("GET", "/teachers/sessions/today", teacher)).body.sessions.length, 2);
+});
+
+test("another teacher cannot touch my lecture", async () => {
+  await Teacher.create({ name: "O", email: "o@x.in", password: hash, subject: "C", teacherId: "T9", year: "FY", classes: [DBMS] });
+  const other = (await api("POST", "/teachers/login", null, { email: "o@x.in", password: "password1" })).body.token;
+  const s = await start();
+  for (const [m, p] of [["GET", "roster"], ["GET", "qr"], ["POST", "stop"], ["POST", "finalize"], ["POST", "manual"]]) {
+    assert.equal((await api(m, `/teachers/sessions/${s.sessionId}/${p}`, other)).status, 404, p);
+  }
+});
+
+test("a teacher can mark any class by hand, without a location", async () => {
+  const senior = await api("POST", "/teachers/sessions/start", teacher, { ...DBMS, mode: "manual" });
+  assert.equal(senior.status, 200);
+  await manual(senior.body.session.sessionId, [{ rollNo: 5, present: true }]);
+  assert.equal((await api("GET", "/students/me/attendance-stats", student)).body.overall.attendedClasses, 1);
+  await Log.deleteMany({});
+
+  await Template.create({ department: "JR_SCIENCE", year: "11", division: "C", students: [{ name: "X", rollNo: 1 }, { name: "Y", rollNo: 2 }] });
+  const { session } = (await api("POST", "/teachers/sessions/start", teacher, { ...ENGLISH, mode: "manual" })).body;
+  assert.equal(session.state, "closed"); // phones cannot mark
+  assert.equal((await manual(session.sessionId, [{ rollNo: 99, present: true }])).status, 400);
+  await manual(session.sessionId, [{ rollNo: 1, present: true }, { rollNo: 2, present: true }]);
+  await manual(session.sessionId, [{ rollNo: 1, present: true }, { rollNo: 2, present: false }]);
+  assert.deepEqual((await roster(session.sessionId)).map((s) => [s.rollNo, s.status]), [[1, "P"], [2, "A"]]);
+  assert.equal(await Log.countDocuments(), 1);
+});
+
+test("a student marked by hand before registering keeps that attendance", async () => {
+  await Template.create({ department: "JR_SCIENCE", year: "11", division: "C", students: [{ name: "X", rollNo: 1 }] });
+  const { session } = (await api("POST", "/teachers/sessions/start", teacher, { ...ENGLISH, mode: "manual" })).body;
+  await manual(session.sessionId, [{ rollNo: 1, present: true }]);
+  await Student.create({ name: "X", email: "x@x.in", password: hash, department: "JR_SCIENCE", year: "11", division: "C", rollNo: "1" });
+  const token = (await api("POST", "/students/login", null, { email: "x@x.in", password: "password1" })).body.token;
+  assert.equal((await api("GET", "/students/me/attendance-stats", token)).body.overall.attendedClasses, 1);
+  assert.equal((await roster(session.sessionId))[0].status, "P");
+});
+
+test("finalizing locks the lecture and emails each absent student once", async () => {
+  await Student.create({ name: "<b>Ravi</b>", email: "r@x.in", password: hash, department: "BSC_CS", year: "FY", division: "A", rollNo: "6" });
+  const sent = [];
+  await withMail(async (m) => { sent.push(m); }, async () => {
+    const s = await start();
+    await mark(s.sessionId);
+    const results = await Promise.all([finalize(s.sessionId), finalize(s.sessionId)]);
+    assert.deepEqual(results.map((r) => r.status).sort(), [200, 409]);
+    assert.equal(results.find((r) => r.status === 200).body.absentCount, 2); // rolls 1 and 6
+    await until(async () => (await Session.findOne()).absentEmails.sent === 1);
+    assert.deepEqual(sent.map((m) => m.to), ["r@x.in"]); // roll 5 was present, roll 1 has no account
+    assert.ok(!sent[0].html.includes("<b>Ravi"));
+    assert.equal((await Session.findOne()).absentEmails.noAccount, 1);
+
+    assert.equal((await mark(s.sessionId)).status, 410);
+    assert.equal((await stop(s.sessionId)).status, 409);
+    assert.notEqual((await start()).sessionId, s.sessionId); // the next one is a new lecture
+  });
+});
+
+test("failed emails stay pending and can be sent again", async () => {
+  let broken = true;
+  const sent = [];
+  await withMail(async (m) => { if (broken) throw new Error("smtp down"); sent.push(m.to); }, async () => {
+    const s = await start();
+    await finalize(s.sessionId);
+    await until(() => !emailService.isSending(s.sessionId));
+    assert.equal((await Session.findOne()).absentEmails.pending.length, 1);
+    broken = false;
+    await api("POST", `/teachers/sessions/${s.sessionId}/resend-emails`, teacher);
+    await until(() => sent.length === 1);
+    await until(() => !emailService.isSending(s.sessionId));
+    await api("POST", `/teachers/sessions/${s.sessionId}/resend-emails`, teacher);
+    await until(() => !emailService.isSending(s.sessionId));
+    assert.deepEqual(sent, ["a@x.in"]);
+  });
+});
+
+test("students only see and attend the subjects they chose", async () => {
+  await Template.updateOne({ year: "FY", "students.rollNo": 5 }, { $set: { "students.$.subjects": ["Maths"] } });
+  const s = await start();
+  assert.deepEqual((await api("GET", "/sessions/active", student)).body, []);
+  assert.equal((await mark(s.sessionId)).status, 403);
+  assert.deepEqual((await roster(s.sessionId)).map((r) => r.rollNo), [1, 6]);
+  await stop(s.sessionId);
+  assert.equal((await api("GET", "/students/me/attendance-stats", student)).body.overall.totalClasses, 0);
+  const me = (await api("GET", "/students/me", student)).body;
+  assert.deepEqual([me.subjects, me.subjectsFromAdmission], [[{ name: "Maths", teacher: "" }], true]);
+});
+
+test("the calendar shows each lecture of the month", async () => {
+  const s = await start();
+  const month = dayOf().slice(0, 7);
+  const day = async () => (await api("GET", `/students/me/calendar?month=${month}`, student)).body.days[dayOf()];
+  assert.deepEqual((await day()).map((l) => l.status), ["open"]);
+  await mark(s.sessionId);
+  assert.deepEqual((await day()).map((l) => [l.subject, l.teacherName, l.status]), [["DBMS", "T", "present"]]);
+  await stop(s.sessionId);
+  await stop((await start({ newLecture: true })).sessionId);
+  assert.deepEqual((await day()).map((l) => l.status), ["present", "absent"]);
+  assert.equal((await api("GET", "/students/me/calendar?month=2026-13", student)).status, 400);
+});
+
+test("a class list import keeps earlier students and their subjects", async () => {
+  const key = { department: "BSC_CS", year: "FY", division: "A" };
+  const rows = parseList('rollNo,name,subjects\n5,"Khan, Asha","Java; Security"\n7,New Student,\n');
+  assert.deepEqual(await importList(key, rows, false), { added: 1, updated: 1 });
+  assert.equal((await Template.findOne(key)).students.length, 3);
+  await importList(key, rows, true);
+  await importList(key, parseList("5,Asha Khan,"), true);
+  const { students } = await Template.findOne(key).lean();
+  assert.deepEqual(students.map((s) => s.rollNo), [1, 5, 6, 7]);
+  assert.deepEqual([students[1].name, students[1].subjects], ["Asha Khan", ["Java", "Security"]]);
+  assert.throws(() => parseList("5,A,\n05,B,"));
+});
+
+// ---- Changing attendance later ----
+
+const hoursAgo = (h) => new Date(Date.now() - h * 60 * 60 * 1000);
+
+test("final attendance can be corrected for 5 hours, then it is fixed", async () => {
+  const s = await start();
+  await finalize(s.sessionId);
+  assert.equal((await manual(s.sessionId, [{ rollNo: 5, present: true }])).status, 200);
+  assert.equal((await roster(s.sessionId)).find((r) => r.rollNo === 5).status, "P");
+
+  await Session.updateOne({}, { openedAt: hoursAgo(5.1) });
+  assert.equal((await manual(s.sessionId, [{ rollNo: 5, present: false }])).status, 409);
+  const { session } = (await api("GET", `/teachers/sessions/${s.sessionId}/roster`, teacher)).body;
+  assert.deepEqual([session.state, session.editable], ["final", false]);
+});
+
+test("forgotten lectures finalize themselves; empty and old ones send no email", async () => {
+  await Student.create({ name: "Ravi", email: "r@x.in", password: hash, department: "BSC_CS", year: "FY", division: "A", rollNo: "6" });
+  const sent = [];
+  await withMail(async (m) => { sent.push(m.to); }, async () => {
+    const attended = await start();
+    await mark(attended.sessionId);
+    await Session.updateOne({ _id: attended.sessionId }, { openedAt: hoursAgo(6), isOpen: false });
+    const empty = await start();
+    await Session.updateOne({ _id: empty.sessionId }, { openedAt: hoursAgo(6), isOpen: false });
+    const old = await start();
+    await Session.updateOne({ _id: old.sessionId }, { openedAt: hoursAgo(50), isOpen: false });
+    const recent = await start();
+
+    await finalizeOverdue();
+    await until(async () => (await Session.findById(attended.sessionId)).absentEmails.sent === 1);
+    assert.deepEqual(sent, ["r@x.in"]);
+    const isFinal = async (x) => Boolean((await Session.findById(x.sessionId)).finalizedAt);
+    assert.deepEqual([await isFinal(empty), await isFinal(old), await isFinal(recent)], [true, false, false]);
+  });
+});
+
+test("a student corrected before the email goes out is not emailed", async () => {
+  const s = await start();
+  await finalize(s.sessionId); // email is not set up yet, so it waits
+  await manual(s.sessionId, [{ rollNo: 5, present: true }]);
+  const sent = [];
+  await withMail(async (m) => { sent.push(m.to); }, async () => {
+    await api("POST", `/teachers/sessions/${s.sessionId}/resend-emails`, teacher);
+    await until(() => !emailService.isSending(s.sessionId));
+    assert.deepEqual([sent, (await Session.findOne()).absentEmails.pending.length], [[], 0]);
+  });
+});
+
+// ---- Super admin, HOD and class teacher ----
+
+const login = async (email, password, role) => (await api("POST", "/admin/login", null, { email, password, role })).body.token;
+const makeHod = async () => {
+  Object.assign(process.env, { SUPER_ADMIN_EMAIL: "Boss@x.in", SUPER_ADMIN_PASSWORD: "boss-pass-1" });
+  await syncSuperAdmin();
+  await syncSuperAdmin();
+  const boss = await login("boss@x.in", "boss-pass-1", "superadmin");
+  const added = await api("POST", "/admin/hods", boss, { name: "H", email: "h.od@mce.com", password: "hod-pass-1", department: "BSC_CS" });
+  assert.equal(added.status, 201);
+  return { boss, hod: await login("h.od@mce.com", "hod-pass-1", "hod") };
+};
+
+test("each admin login only does its own work", async () => {
+  const { boss, hod } = await makeHod();
+  assert.equal(await Admin.countDocuments({ role: "superadmin" }), 1);
+  assert.equal(await login("h.od@mce.com", "hod-pass-1", "superadmin"), undefined);
+  for (const [m, p, ok] of [["GET", "/admin/hods", boss], ["GET", "/admin/teachers", hod], ["GET", "/admin/lectures", hod]]) {
+    assert.equal((await api(m, p)).status, 401, p);
+    for (const token of [boss, hod, teacher, student]) {
+      assert.equal((await api(m, p, token)).status, token === ok ? 200 : 403, p);
+    }
+  }
+  const { hods } = (await api("GET", "/admin/hods", boss)).body;
+  assert.ok(!JSON.stringify(hods).includes("$2"));
+  await api("DELETE", `/admin/hods/${hods[0]._id}`, boss);
+  assert.equal((await api("GET", "/admin/teachers", hod)).status, 401); // removed HODs are locked out at once
+});
+
+test("an HOD adds a teacher and gives classes in the own department only", async () => {
+  const { hod } = await makeHod();
+  const { id } = (await api("POST", "/admin/teachers", hod, { name: "New", email: "new.one@mce.com", password: "teach-pass-1" })).body;
+  const give = (o) => api("POST", `/admin/teachers/${id}/classes`, hod, { subject: "dbms", year: "SY", division: "B", ...o });
+  assert.equal((await give({ department: "BCOM" })).status, 201); // the department sent is ignored
+  assert.equal((await give()).status, 409);
+  assert.equal((await give({ year: "11" })).status, 400);
+
+  const token = (await api("POST", "/teachers/login", null, { email: "new.one@mce.com", password: "teach-pass-1" })).body.token;
+  const mine = { subject: "DBMS", department: "BSC_CS", year: "SY", division: "B" };
+  assert.deepEqual((await api("GET", "/teachers/classes", token)).body.classes, [mine]);
+  assert.equal((await api("POST", "/teachers/sessions/start", token, { ...mine, mode: "manual" })).status, 200);
+  assert.equal((await api("DELETE", `/admin/teachers/${id}`, hod)).status, 409); // has taken a lecture
+  await api("POST", `/admin/teachers/${id}/classes/remove`, hod, mine);
+  assert.deepEqual((await api("GET", "/teachers/classes", token)).body.classes, []);
+
+  const other = await Teacher.create({ name: "O", email: "o@x.in", password: hash, teacherId: "T9", department: "BCOM" });
+  assert.equal((await api("POST", `/admin/teachers/${other._id}/password`, hod, { password: "new-pass-12" })).status, 403);
+});
+
+test("only the class teacher manages students", async () => {
+  const { hod } = await makeHod();
+  const key = { department: "BSC_CS", year: "FY", division: "A" };
+  const add = (rollNo) => api("POST", "/teachers/students", teacher, { ...key, name: "New", rollNo, subjects: ["DBMS"] });
+  assert.equal((await add(7)).status, 403);
+  const { _id } = await Teacher.findOne({ teacherId: "T001" });
+  await api("POST", "/admin/class-teacher", hod, { year: "FY", division: "A", teacherId: String(_id) });
+  assert.deepEqual((await api("GET", "/teachers/classes", teacher)).body.classTeacherOf, [key]);
+  assert.deepEqual([(await add(7)).status, (await add("07")).status], [201, 409]);
+
+  await api("POST", "/teachers/students/update", teacher, { ...key, rollNo: 7, name: "Newer", subjects: [] });
+  const list = async () => (await api("GET", `/teachers/students?${q(key)}`, teacher)).body.students;
+  assert.deepEqual((await list()).map((s) => [s.rollNo, s.name, s.accountName]),
+    [[1, "S1", null], [5, "S5", "Asha"], [6, "S6", null], [7, "Newer", null]]);
+
+  const s = await start();
+  await manual(s.sessionId, [{ rollNo: 5, present: true }]);
+  assert.equal((await api("POST", "/teachers/students/remove-account", teacher, { ...key, rollNo: 5 })).status, 200);
+  assert.equal((await api("GET", "/students/me", student)).status, 401);
+  assert.equal((await roster(s.sessionId)).find((r) => r.rollNo === 5).status, "P"); // the teacher's mark stays
+  await api("POST", "/teachers/students/remove", teacher, { ...key, rollNo: 5 });
+  assert.deepEqual((await list()).map((x) => x.rollNo), [1, 6, 7]);
+});
+
+test("the HOD graph counts present students per lecture", async () => {
+  const { hod } = await makeHod();
+  await mark((await start()).sessionId);
+  const { lectures } = (await api("GET", "/admin/lectures?days=7", hod)).body;
+  assert.deepEqual(lectures.map((l) => [l.subject, l.teacherName, l.present, l.total]), [["DBMS", "T", 1, 3]]);
 });
