@@ -1,5 +1,5 @@
-// A teacher's lookups: find a student by roll number or name, see one student's attendance,
-// and the summary of all their own classes.
+// A teacher's lookups: find a student by roll number or name in their own classes,
+// see one student's attendance, and the summary of all their classes.
 const AttendTeacher = require("../models/AttendTeacher");
 const AttendStudent = require("../models/AttendStudent");
 const ClassTeacher = require("../models/ClassTeacher");
@@ -7,7 +7,6 @@ const Template = require("../models/TeacherStudentTemplate");
 const { attendanceReport, classHistory } = require("../services/attendance");
 const { getClassList } = require("../services/classList");
 const { parseClassKey } = require("../utils/classes");
-const { roleView, searchDepartments } = require("../utils/roles");
 const { academicYearOf, dayOf } = require("../utils/time");
 const HttpError = require("../utils/httpError");
 const v = require("../utils/validate");
@@ -29,11 +28,10 @@ const accessOf = async (teacher) => {
   const classes = new Map();
   for (const c of teacher.classes) classes.set(keyText(c), { ...classKeyOf(c), reason: "teaches" });
   for (const c of classTeacherOf) classes.set(keyText(c), { ...classKeyOf(c), reason: "classTeacher" });
-  return { classes, departments: searchDepartments(teacher), classTeacherOf };
+  return { classes, classTeacherOf };
 };
 
-const reasonFor = (access, key) =>
-  access.classes.get(keyText(key))?.reason || (access.departments.includes(key.department) ? "role" : null);
+const reasonFor = (access, key) => access.classes.get(keyText(key))?.reason || null;
 
 const escapeRegex = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -42,11 +40,8 @@ exports.searchStudents = async (req, res) => {
   const teacher = await currentTeacher(req);
   const q = v.text(req.query.q, "Roll number or name", 60);
   const access = await accessOf(teacher);
-  const scope = [
-    ...[...access.classes.values()].map(classKeyOf),
-    ...access.departments.map((department) => ({ department })),
-  ];
-  if (!scope.length) return res.json({ results: [], departments: access.departments });
+  const scope = [...access.classes.values()].map(classKeyOf);
+  if (!scope.length) return res.json({ results: [] });
 
   const roll = /^\d+$/.test(q) ? Number(q) : null;
   const name = roll ? null : new RegExp(escapeRegex(q), "i");
@@ -81,7 +76,7 @@ exports.searchStudents = async (req, res) => {
     }] : [];
   }).sort((a, b) => keyText(a).localeCompare(keyText(b)) || a.rollNo - b.rollNo);
 
-  return res.json({ results, departments: access.departments });
+  return res.json({ results });
 };
 
 // GET /teachers/student?department=BSC_CS&year=TY&division=A&rollNo=12
@@ -145,7 +140,6 @@ exports.dashboard = async (req, res) => {
   const classTeacherOf = await ClassTeacher.find({ teacher: teacher._id }).select("-_id department year division").lean();
   res.json({
     academicYear,
-    roles: (teacher.roles || []).map(roleView),
     classTeacherOf,
     totals: {
       lectures: sum("lectures"),

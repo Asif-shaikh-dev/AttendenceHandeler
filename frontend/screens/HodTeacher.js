@@ -1,12 +1,11 @@
-// One teacher, as the HOD sees them: their roles, and which subjects they teach to which classes.
-// A teacher can teach many subjects, each in many divisions.
-import React, { useEffect, useMemo, useState } from 'react';
+// One teacher, as the HOD sees them: which subjects they teach to which classes.
+// A teacher can teach many subjects, each in many divisions. The HOD types each subject name.
+import React, { useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { useNavigation, useRoute } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import api from '../config/api';
 import { levelOf, yearLabel } from '../utils/classes';
-import { ROLES } from '../utils/roles';
 import { plural } from '../utils/format';
 import { RADIUS, useTheme } from '../theme';
 import useLoad from '../hooks/useLoad';
@@ -21,46 +20,20 @@ const asOptions = (values) => values.map((value) => ({ value, label: value }));
 const toggle = (list, x) => (list.includes(x) ? list.filter((y) => y !== x) : [...list, x]);
 const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-function RoleRow({ role, on, onPress }) {
-  const theme = useTheme();
-  const { name, text } = ROLES[role];
-  return (
-    <Press
-      onPress={onPress}
-      accessibilityRole="checkbox"
-      accessibilityState={{ checked: on }}
-      style={{
-        flexDirection: 'row', alignItems: 'center', gap: 12, padding: 12, marginBottom: 8, borderRadius: RADIUS.medium,
-        borderWidth: 1.5, borderColor: on ? theme.primary : theme.border, backgroundColor: on ? theme.primarySoft : theme.surface,
-      }}
-    >
-      <Ionicons name={on ? 'checkbox' : 'square-outline'} size={24} color={on ? theme.primary : theme.muted} />
-      <View style={{ flex: 1 }}>
-        <Txt kind="strong" color={on ? 'onPrimarySoft' : 'text'}>{name}</Txt>
-        <Txt kind="small" color="muted">{text}</Txt>
-      </View>
-    </Press>
-  );
-}
-
 export default function HodTeacher() {
   const theme = useTheme();
   const navigation = useNavigation();
   const { id } = useRoute().params;
   const { data, error, reload } = useLoad(load);
   const [save, saving] = useSave();
-  const [subjects, setSubjects] = useState([]); // chosen for "Give classes"
-  const [extra, setExtra] = useState([]); // new subjects typed in, not yet taught by anyone
+  const [subjects, setSubjects] = useState([]); // typed in for "Give classes"
   const [newSubject, setNewSubject] = useState('');
   const [year, setYear] = useState('');
   const [divisions, setDivisions] = useState([]);
-  const [roles, setRoles] = useState(null); // null until the teacher has loaded
   const [taking, setTaking] = useState(null); // the class being taken away
   const [step, setStep] = useState(''); // '' | 'password' | 'remove'
 
   const teacher = data?.teachers.find((t) => t.id === id);
-  const savedRoles = teacher?.roles || [];
-  useEffect(() => { if (teacher && roles === null) setRoles(savedRoles); }, [teacher, roles, savedRoles]);
 
   // The teacher's classes, one group per subject.
   const bySubject = useMemo(() => {
@@ -81,18 +54,12 @@ export default function HodTeacher() {
 
   const level = levelOf(data.department);
   const label = (c) => `${yearLabel({ department: data.department, year: c.year })}, Division ${c.division}`;
-  const known = [...new Set(data.teachers.flatMap((t) => t.classes.map((c) => c.subject)))].sort();
-  const options = [...known, ...extra.filter((e) => !known.some((k) => same(k, e)))];
   const count = subjects.length * divisions.length;
-  const rolesChanged = roles !== null
-    && (roles.length !== savedRoles.length || roles.some((r) => !savedRoles.includes(r)));
 
   const addSubject = () => {
-    const name = newSubject.trim();
+    const name = newSubject.trim().replace(/\s+/g, ' ');
     if (!name) return;
-    const existing = options.find((o) => same(o, name));
-    if (!existing) setExtra((list) => [...list, name]);
-    setSubjects((list) => (list.includes(existing || name) ? list : [...list, existing || name]));
+    setSubjects((list) => (list.some((s) => same(s, name)) ? list : [...list, name]));
     setNewSubject('');
   };
   const give = async () => {
@@ -109,10 +76,6 @@ export default function HodTeacher() {
     await save(() => api.post(`/admin/teachers/${id}/classes/remove`, { subject: name, year: y, division }));
     reload(true);
   };
-  const saveRoles = async () => {
-    await save(() => api.post(`/admin/teachers/${id}/roles`, { roles }));
-    reload(true);
-  };
   const remove = async () => {
     const removed = await save(() => api.delete(`/admin/teachers/${id}`));
     setStep('');
@@ -126,21 +89,10 @@ export default function HodTeacher() {
       <Txt color="muted">{teacher.email}</Txt>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 10 }}>
         <Pill text={`${plural(bySubject.length, 'subject')}, ${teacher.classes.length} ${teacher.classes.length === 1 ? 'class' : 'classes'}`} icon="book-outline" />
-        {savedRoles.map((r) => <Pill key={r} text={ROLES[r]?.name || r} tone="primary" />)}
         {data.classTeachers.filter((c) => c.teacherId === id).map((c) => (
           <Pill key={`${c.year}${c.division}`} text={`Class teacher, ${c.year} ${c.division}`} icon="ribbon-outline" tone="present" />
         ))}
       </View>
-
-      <Section title="Roles">
-        <Txt kind="small" color="muted" style={{ marginTop: -8, marginBottom: 10 }}>
-          Choose any number. They apply to your department only. Class teachers are chosen under Class teachers.
-        </Txt>
-        {Object.keys(ROLES).map((role) => (
-          <RoleRow key={role} role={role} on={Boolean(roles?.includes(role))} onPress={() => setRoles((list) => toggle(list || [], role))} />
-        ))}
-        <Button title="Save roles" icon="checkmark" onPress={saveRoles} loading={saving} disabled={!rolesChanged} style={{ marginTop: 4 }} />
-      </Section>
 
       <Section title="Teaches">
         {!bySubject.length && <Empty icon="school-outline" title="No classes yet" text="Give the first ones below." />}
@@ -168,16 +120,11 @@ export default function HodTeacher() {
       </Section>
 
       <Section title="Give classes">
-        <Choices
-          label="Subjects (choose one or more)"
-          options={asOptions(options)}
-          value={subjects}
-          onChange={(s) => setSubjects((list) => toggle(list, s))}
-        />
         <View style={{ flexDirection: 'row', alignItems: 'flex-end', gap: 10 }}>
           <View style={{ flex: 1 }}>
             <Field
-              label="A subject not in the list"
+              label="Subject name (add as many as they teach)"
+              placeholder="e.g. Data Structures"
               value={newSubject}
               onChangeText={setNewSubject}
               autoCapitalize="words"
@@ -190,6 +137,24 @@ export default function HodTeacher() {
             <IconButton icon="add" label="Add this subject" onPress={addSubject} disabled={!newSubject.trim()} background={theme.primary} color={theme.onPrimary} />
           </View>
         </View>
+        {subjects.length > 0 && (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: -6, marginBottom: 18 }}>
+            {subjects.map((s) => (
+              <Press
+                key={s}
+                onPress={() => setSubjects((list) => list.filter((x) => x !== s))}
+                accessibilityLabel={`Remove ${s}`}
+                style={{
+                  flexDirection: 'row', alignItems: 'center', gap: 6, paddingLeft: 14, paddingRight: 10, minHeight: 40,
+                  borderRadius: 20, backgroundColor: theme.primarySoft,
+                }}
+              >
+                <Txt kind="strong" color="onPrimarySoft">{s}</Txt>
+                <Ionicons name="close" size={16} color={theme.onPrimarySoft} />
+              </Press>
+            ))}
+          </View>
+        )}
         <Choices label={level.yearWord} options={asOptions(level.years)} value={year} onChange={setYear} />
         <Choices
           label="Divisions (choose one or more)"

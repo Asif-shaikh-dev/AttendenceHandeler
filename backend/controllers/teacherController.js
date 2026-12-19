@@ -12,7 +12,6 @@ const { signToken } = require("../middleware/auth");
 const { parseClassKey, sameClass } = require("../utils/classes");
 const { LOCK_MS, isLocked, lockTime } = require("../utils/lock");
 const { parseLocation } = require("../utils/location");
-const { roleView } = require("../utils/roles");
 const { dayOf, academicYearOf } = require("../utils/time");
 const qr = require("../utils/qr");
 const HttpError = require("../utils/httpError");
@@ -103,7 +102,7 @@ exports.loginTeacher = async (req, res) => {
 exports.getClasses = async (req, res) => {
   const teacher = await currentTeacher(req);
   const classTeacherOf = await ClassTeacher.find({ teacher: teacher._id }).select("-_id department year division").lean();
-  res.json({ classes: teacher.classes, classTeacherOf, roles: (teacher.roles || []).map(roleView) });
+  res.json({ classes: teacher.classes, classTeacherOf });
 };
 
 // ---- Lectures ----

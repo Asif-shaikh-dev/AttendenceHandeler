@@ -1,17 +1,16 @@
 // Find a student by roll number or name, in the classes this teacher teaches or manages.
-// A teacher with a department role (for example attendance coordinator) can find anyone in that department.
 import React, { useEffect, useRef, useState } from 'react';
 import { View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import api, { errorMessage } from '../config/api';
-import { DEPARTMENTS, yearLabel } from '../utils/classes';
+import { yearLabel } from '../utils/classes';
 import { plural } from '../utils/format';
 import { RADIUS, useTheme } from '../theme';
 import { Choices, Empty, Enter, Field, LinkButton, Loading, Pill, Press, Screen, Section, Tabs, Txt } from '../components/ui';
 
 const WAIT_MS = 350;
-const REASON = { teaches: null, classTeacher: 'Your class', role: 'Department' };
+const REASON = { teaches: null, classTeacher: 'Your class' };
 
 // Students opened recently, kept while the app is open.
 const recent = [];
@@ -64,7 +63,7 @@ export default function TeacherSearch() {
   const navigation = useNavigation();
   const [by, setBy] = useState('roll');
   const [query, setQuery] = useState('');
-  const [state, setState] = useState({ results: null, error: '', loading: false, departments: [] });
+  const [state, setState] = useState({ results: null, error: '', loading: false });
   const [shownClass, setShownClass] = useState('all');
   const latest = useRef(0);
 
@@ -83,7 +82,7 @@ export default function TeacherSearch() {
     const timer = setTimeout(async () => {
       try {
         const { data } = await api.get('/teachers/search', { params: { q } });
-        if (id === latest.current) setState({ results: data.results, departments: data.departments, error: '', loading: false });
+        if (id === latest.current) setState({ results: data.results, error: '', loading: false });
       } catch (error) {
         if (id === latest.current) setState((s) => ({ ...s, results: null, error: errorMessage(error), loading: false }));
       }
@@ -107,9 +106,7 @@ export default function TeacherSearch() {
     <Screen inTabs>
       <Txt kind="title">Find a student</Txt>
       <Txt color="muted" style={{ marginBottom: 18 }}>
-        {state.departments.length
-          ? `In your classes and in all of ${state.departments.map((d) => DEPARTMENTS[d]?.name || d).join(', ')}.`
-          : 'In the classes you teach and the classes you manage.'}
+        In the classes you teach and the classes you manage.
       </Txt>
 
       <Tabs

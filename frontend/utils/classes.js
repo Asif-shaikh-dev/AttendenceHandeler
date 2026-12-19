@@ -1,4 +1,8 @@
-// Every class the college has. Keep in step with backend/utils/classes.js.
+// Every class the college has. The built-in departments match backend/utils/classes.js;
+// departments the super admin adds are fetched by loadDepartments() and added to DEPARTMENTS.
+import { useEffect, useState } from 'react';
+import api from '../config/api';
+
 export const DEPARTMENTS = {
   BSC_CS: { name: 'BSc CS', level: 'senior' },
   BCOM: { name: 'BCom', level: 'senior' },
@@ -16,6 +20,35 @@ export const LEVELS = {
     name: 'School', years: ['1', '2', '3', '4', '5', '6', '7', '8', '9', '10'],
     divisions: ['A', 'B', 'C', 'D'], yearWord: 'Standard',
   },
+};
+
+// Fetches the department list from the server. Resolves to true when it changed.
+export const loadDepartments = async () => {
+  const { data } = await api.get('/departments');
+  let changed = false;
+  for (const d of data.departments) {
+    const known = DEPARTMENTS[d.code];
+    if (!known || known.name !== d.name || known.level !== d.level) changed = true;
+    DEPARTMENTS[d.code] = { name: d.name, level: d.level, builtIn: d.builtIn };
+  }
+  for (const code of Object.keys(DEPARTMENTS)) {
+    if (!data.departments.some((d) => d.code === code)) {
+      delete DEPARTMENTS[code];
+      changed = true;
+    }
+  }
+  return changed;
+};
+
+// Re-renders the screen once the latest departments have arrived. Returns a number that changes with them.
+export const useDepartments = () => {
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    let active = true;
+    loadDepartments().then((changed) => active && changed && setVersion((n) => n + 1)).catch(() => {});
+    return () => { active = false; };
+  }, []);
+  return [version, () => loadDepartments().then(() => setVersion((n) => n + 1))];
 };
 
 export const departmentsOf = (level) => Object.keys(DEPARTMENTS).filter((d) => DEPARTMENTS[d].level === level);

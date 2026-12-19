@@ -1,13 +1,12 @@
 // The teacher's overview for this academic year: lectures taken, attendance in each class,
-// students below 75%, and the roles the HOD has given them.
+// and students below 75%.
 import React, { useMemo, useState } from 'react';
 import { RefreshControl, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import api from '../config/api';
 import { getSession } from '../utils/session';
-import { DEPARTMENTS, yearLabel } from '../utils/classes';
-import { ROLES } from '../utils/roles';
+import { yearLabel } from '../utils/classes';
 import { plural, shortDay } from '../utils/format';
 import { RADIUS, useTheme } from '../theme';
 import useLoad from '../hooks/useLoad';
@@ -69,32 +68,7 @@ export default function TeacherInsights() {
         <Loading rows={4} height={96} />
       ) : (
         <>
-          <Enter style={{ backgroundColor: theme.hero, borderRadius: RADIUS.large, padding: 20 }}>
-            <Txt kind="small" color="onHeroMuted">Your roles</Txt>
-            {data.roles.length || data.classTeacherOf.length ? (
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
-                {data.classTeacherOf.map((c) => (
-                  <View key={`${c.department}${c.year}${c.division}`} style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20, backgroundColor: theme.heroTrack }}>
-                    <Txt kind="small" color="onHero">Class teacher, {yearLabel(c)} {c.division}</Txt>
-                  </View>
-                ))}
-                {data.roles.map((r) => (
-                  <View key={`${r.role}${r.department}`} style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 20, backgroundColor: theme.heroFill }}>
-                    <Txt kind="small" color="hero">{r.name}, {DEPARTMENTS[r.department]?.name || r.department}</Txt>
-                  </View>
-                ))}
-              </View>
-            ) : (
-              <Txt color="onHero" style={{ marginTop: 4 }}>Subject teacher. Your HOD can give you more roles.</Txt>
-            )}
-            {data.roles.some((r) => ROLES[r.role]?.search) && (
-              <Txt kind="small" color="onHeroMuted" style={{ marginTop: 10 }}>
-                Your role lets you find any student of the department in Search.
-              </Txt>
-            )}
-          </Enter>
-
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginTop: 14 }}>
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
             <Stat order={1} icon="today-outline" value={data.totals.today} label={`${data.totals.today === 1 ? 'lecture' : 'lectures'} today`} />
             <Stat order={2} icon="calendar-outline" value={data.totals.thisWeek} label="in the last 7 days" />
             <Stat order={3} icon="albums-outline" value={data.totals.lectures} label={`this year, ${plural(data.totals.subjects, 'subject')}`} />

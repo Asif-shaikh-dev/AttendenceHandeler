@@ -13,8 +13,12 @@ router.post("/login", loginLimit, admin.login);
 
 router.get("/hods", superAdmin, admin.listHods);
 router.post("/hods", superAdmin, admin.addHod);
+router.post("/hods/:id", superAdmin, admin.renameHod);
 router.post("/hods/:id/password", superAdmin, admin.setHodPassword);
 router.delete("/hods/:id", superAdmin, admin.removeHod);
+
+router.post("/departments", superAdmin, admin.addDepartment);
+router.delete("/departments/:code", superAdmin, admin.removeDepartment);
 
 router.get("/teachers", hod, admin.listTeachers);
 router.post("/teachers", hod, admin.addTeacher);
@@ -22,7 +26,6 @@ router.post("/teachers/:id/password", hod, admin.setTeacherPassword);
 router.delete("/teachers/:id", hod, admin.removeTeacher);
 router.post("/teachers/:id/classes", hod, admin.assignClass);
 router.post("/teachers/:id/classes/remove", hod, admin.unassignClass);
-router.post("/teachers/:id/roles", hod, admin.setRoles);
 router.post("/class-teacher", hod, admin.setClassTeacher);
 router.get("/lectures", hod, admin.lectures);
 

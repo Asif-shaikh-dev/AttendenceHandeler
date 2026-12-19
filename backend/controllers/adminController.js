@@ -3,10 +3,15 @@ const AttendAdmin = require("../models/AttendAdmin");
 const AttendSession = require("../models/AttendSession");
 const AttendTeacher = require("../models/AttendTeacher");
 const ClassTeacher = require("../models/ClassTeacher");
+const Department = require("../models/Department");
+const AttendStudent = require("../models/AttendStudent");
+const Template = require("../models/TeacherStudentTemplate");
+const { refreshDepartments } = require("../services/departments");
 const { lectureCounts } = require("../services/attendance");
 const { signToken } = require("../middleware/auth");
-const { parseClassKey, parseDepartment, sameClass, sameText } = require("../utils/classes");
-const { parseRoles } = require("../utils/roles");
+const {
+  LEVELS, allDepartments, departmentOf, parseClassKey, parseDepartment, sameClass, sameText,
+} = require("../utils/classes");
 const { dayOf } = require("../utils/time");
 const HttpError = require("../utils/httpError");
 const v = require("../utils/validate");
@@ -69,6 +74,14 @@ exports.addHod = async (req, res) => {
   res.status(201).json({ message: "HOD added" });
 };
 
+exports.renameHod = async (req, res) => {
+  await currentAdmin(req);
+  const hod = await findHod(req);
+  hod.name = v.text(req.body.name, "Name");
+  await hod.save();
+  res.json({ message: "Name saved" });
+};
+
 exports.setHodPassword = async (req, res) => {
   await currentAdmin(req);
   const hod = await findHod(req);
@@ -81,6 +94,44 @@ exports.removeHod = async (req, res) => {
   await currentAdmin(req);
   await (await findHod(req)).deleteOne();
   res.json({ message: "HOD removed" });
+};
+
+// ---- Super admin: departments ----
+
+// Everyone may read the list: students need it to register.
+exports.listDepartments = async (req, res) => res.json({ departments: allDepartments() });
+
+exports.addDepartment = async (req, res) => {
+  await currentAdmin(req);
+  const name = v.text(req.body.name, "Department name", 40).replace(/\s+/g, " ");
+  if (!Object.hasOwn(LEVELS, req.body.level)) throw new HttpError(400, "Choose senior college, junior college or school");
+  const code = name.toUpperCase().replace(/[^A-Z0-9]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 30);
+  if (!code) throw new HttpError(400, "Use letters or numbers in the name");
+  if (departmentOf(code) || allDepartments().some((d) => sameText(d.name, name))) {
+    throw new HttpError(409, "This department already exists");
+  }
+  await create(Department, { code, name, level: req.body.level }, "This department already exists");
+  await refreshDepartments();
+  res.status(201).json({ message: "Department added", code });
+};
+
+// Only a department nobody uses yet can go, so no attendance is left without its department.
+exports.removeDepartment = async (req, res) => {
+  await currentAdmin(req);
+  const code = v.text(req.params.code, "Department", 30);
+  const department = await Department.findOne({ code });
+  if (!department) throw new HttpError(404, "Only departments you added can be removed");
+  const used = await Promise.all([
+    AttendAdmin.exists({ role: "hod", department: code }),
+    AttendTeacher.exists({ "classes.department": code }),
+    AttendStudent.exists({ department: code }),
+    Template.exists({ department: code }),
+    AttendSession.exists({ department: code }),
+  ]);
+  if (used.some(Boolean)) throw new HttpError(409, "This department has an HOD, classes or students, so it must stay");
+  await department.deleteOne();
+  await refreshDepartments();
+  res.json({ message: "Department removed" });
 };
 
 // ---- HOD: teachers of the department ----
@@ -109,7 +160,7 @@ const requireOwnDepartment = async (req) => {
 exports.listTeachers = async (req, res) => {
   const { department } = await currentAdmin(req);
   const [teachers, classTeachers] = await Promise.all([
-    AttendTeacher.find().select("name email department classes roles").sort({ name: 1 }).lean(),
+    AttendTeacher.find().select("name email department classes").sort({ name: 1 }).lean(),
     ClassTeacher.find({ department }).populate("teacher", "name").lean(),
   ]);
   res.json({
@@ -117,7 +168,6 @@ exports.listTeachers = async (req, res) => {
     teachers: teachers.map((t) => ({
       id: t._id, name: t.name, email: t.email, own: t.department === department,
       classes: (t.classes || []).filter((c) => c.department === department),
-      roles: (t.roles || []).filter((r) => r.department === department).map((r) => r.role),
     })),
     classTeachers: classTeachers.filter((c) => c.teacher)
       .map((c) => ({ year: c.year, division: c.division, teacherId: c.teacher._id, name: c.teacher.name })),
@@ -190,19 +240,6 @@ exports.assignClass = async (req, res) => {
   if (teacher.classes.length > MAX_CLASSES) throw new HttpError(400, `A teacher can have up to ${MAX_CLASSES} classes`);
   await teacher.save();
   res.status(201).json({ message: added === 1 ? "Class given" : `${added} classes given`, added });
-};
-
-// Replaces the teacher's roles in the HOD's department. Roles in other departments stay.
-exports.setRoles = async (req, res) => {
-  const { department } = await currentAdmin(req);
-  const roles = parseRoles(req.body.roles);
-  const teacher = await findTeacher(req.params.id);
-  teacher.roles = [
-    ...(teacher.roles || []).filter((r) => r.department !== department),
-    ...roles.map((role) => ({ role, department })),
-  ];
-  await teacher.save();
-  res.json({ message: roles.length ? "Roles saved" : "Roles removed" });
 };
 
 exports.unassignClass = async (req, res) => {

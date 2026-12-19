@@ -10,7 +10,7 @@ import useLoad from '../hooks/useLoad';
 import { AbsenceList, MonthBars, ReportTiles, SubjectList, WeekdayPattern } from '../components/AttendanceReport';
 import { Enter, LoadError, Loading, Meter, Pill, Screen, Section, Tabs, TopBar, Txt } from '../components/ui';
 
-const REASON = { teaches: 'You teach this class', classTeacher: 'You are the class teacher', role: 'Through your department role' };
+const REASON = { teaches: 'You teach this class', classTeacher: 'You are the class teacher' };
 
 export default function TeacherStudent() {
   const theme = useTheme();

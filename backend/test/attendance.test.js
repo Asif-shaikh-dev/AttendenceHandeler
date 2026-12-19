@@ -572,11 +572,11 @@ test("a teacher finds students by roll number or name in their own classes only"
   assert.equal((await api("GET", `/teachers/student?${q({ department: "BSC_CS", year: "FY", division: "A", rollNo: 99 })}`, teacher)).status, 404);
 });
 
-test("an HOD gives several subjects at once and roles that widen student search", async () => {
+test("an HOD types several subjects and gives them in several divisions at once", async () => {
   const { hod } = await makeHod();
   const { id } = (await api("POST", "/admin/teachers", hod, { name: "New", email: "new.one@mce.com", password: "teach-pass-1" })).body;
   const token = (await api("POST", "/teachers/login", null, { email: "new.one@mce.com", password: "teach-pass-1" })).body.token;
-  assert.deepEqual((await api("GET", `/teachers/search?q=5`, token)).body.results, []);
+  assert.deepEqual((await api("GET", "/teachers/search?q=5", token)).body.results, []); // no classes, nobody to find
 
   const give = (body) => api("POST", `/admin/teachers/${id}/classes`, hod, body);
   const many = await give({ subjects: ["Java", "python", "java"], year: "SY", divisions: ["A", "B"] });
@@ -584,19 +584,37 @@ test("an HOD gives several subjects at once and roles that widen student search"
   assert.equal((await give({ subjects: ["Java"], year: "SY", divisions: ["A"] })).status, 409);
   assert.equal((await give({ subjects: [], year: "SY", divisions: ["A"] })).status, 400);
   assert.equal((await api("GET", "/teachers/classes", token)).body.classes.length, 4);
+  assert.equal((await api("POST", `/admin/teachers/${id}/roles`, hod, { roles: ["lab"] })).status, 404); // no extra roles
+});
 
-  const roles = (r) => api("POST", `/admin/teachers/${id}/roles`, hod, { roles: r });
-  assert.equal((await roles(["boss"])).status, 400);
-  assert.equal((await roles("coordinator")).status, 400);
-  assert.equal((await roles(["coordinator", "lab"])).status, 200);
-  const listed = (await api("GET", "/admin/teachers", hod)).body.teachers.find((t) => t.id === id);
-  assert.deepEqual(listed.roles, ["coordinator", "lab"]);
-  assert.deepEqual((await api("GET", "/teachers/classes", token)).body.roles.map((r) => r.name), ["Attendance coordinator", "Lab in-charge"]);
+test("the super admin adds departments and renames HODs", async () => {
+  const { boss, hod } = await makeHod();
+  const add = (body, token = boss) => api("POST", "/admin/departments", token, body);
+  assert.equal((await add({ name: "BSc IT", level: "senior" }, hod)).status, 403);
+  assert.equal((await add({ name: "BSc IT", level: "college" })).status, 400);
+  const added = await add({ name: "BSc IT", level: "senior" });
+  assert.deepEqual([added.status, added.body.code], [201, "BSC_IT"]);
+  assert.equal((await add({ name: "bsc it", level: "junior" })).status, 409);
+  assert.equal((await add({ name: "bsc cs", level: "senior" })).status, 409); // a built-in one
 
-  const found = (await api("GET", `/teachers/search?q=5`, token)).body;
-  assert.deepEqual([found.departments, found.results.map((r) => r.reason)], [["BSC_CS"], ["role"]]);
-  await roles([]);
-  assert.deepEqual((await api("GET", `/teachers/search?q=5`, token)).body.results, []);
+  const listed = (await api("GET", "/departments")).body.departments.find((d) => d.code === "BSC_IT");
+  assert.deepEqual([listed.name, listed.builtIn, listed.years], ["BSc IT", false, ["FY", "SY", "TY"]]);
+
+  // The new department works like the built-in ones.
+  const itHod = await api("POST", "/admin/hods", boss, { name: "I", email: "i.t@mce.com", password: "hod-pass-1", department: "BSC_IT" });
+  assert.equal(itHod.status, 201);
+  assert.equal((await api("DELETE", "/admin/departments/BSC_IT", boss)).status, 409); // it has an HOD
+  assert.equal((await api("DELETE", "/admin/departments/BSC_CS", boss)).status, 404); // built in
+
+  const { hods } = (await api("GET", "/admin/hods", boss)).body;
+  const it = hods.find((h) => h.department === "BSC_IT");
+  assert.equal((await api("POST", `/admin/hods/${it._id}`, boss, { name: "" })).status, 400);
+  assert.equal((await api("POST", `/admin/hods/${it._id}`, hod, { name: "X" })).status, 403);
+  assert.equal((await api("POST", `/admin/hods/${it._id}`, boss, { name: "Irfan T" })).status, 200);
+  assert.equal((await Admin.findById(it._id)).name, "Irfan T");
+  assert.equal((await api("DELETE", `/admin/hods/${it._id}`, boss)).status, 200);
+  assert.equal((await api("DELETE", "/admin/departments/BSC_IT", boss)).status, 200);
+  assert.equal((await api("POST", "/admin/hods", boss, { name: "I", email: "i.t@mce.com", password: "hod-pass-1", department: "BSC_IT" })).status, 400);
 });
 
 test("the teacher dashboard sums up the year for each class", async () => {

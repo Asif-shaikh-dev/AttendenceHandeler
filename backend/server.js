@@ -27,6 +27,7 @@ mongoose
   // Replaced by one_open_lecture: the old one blocked two classes with the same division.
   .then(() => mongoose.connection.collection("attendsessions").dropIndex("one_open_session").catch(() => {}))
   .then(syncSuperAdmin)
+  .then(require("./services/departments").refreshDepartments)
   .then(() => app.listen(port, () => console.log(`Server running on port ${port}`)))
   .then(() => {
     finalizeOverdue();

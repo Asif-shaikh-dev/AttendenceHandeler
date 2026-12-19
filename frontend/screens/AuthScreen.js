@@ -4,7 +4,7 @@ import Toast from 'react-native-toast-message';
 import { useNavigation } from '@react-navigation/native';
 import api, { errorMessage } from '../config/api';
 import { setSession } from '../utils/session';
-import { DEPARTMENTS, LEVELS, departmentsOf } from '../utils/classes';
+import { DEPARTMENTS, LEVELS, departmentsOf, useDepartments } from '../utils/classes';
 import { Button, Choices, Enter, Field, LinkButton, Screen, Tabs, Txt } from '../components/ui';
 
 const EMPTY = { name: '', email: '', password: '', rollNo: '', department: '', year: '', division: '' };
@@ -17,6 +17,7 @@ export default function AuthScreen() {
   const [form, setForm] = useState(EMPTY);
   const [loading, setLoading] = useState(false);
   const isRegister = mode === 'register';
+  useDepartments(); // shows departments the super admin added
 
   const set = (changes) => setForm((f) => ({ ...f, ...changes }));
   const chooseLevel = (next) => {

@@ -4,7 +4,7 @@ import { useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
 import api from '../config/api';
 import { getSession } from '../utils/session';
-import { DEPARTMENTS, levelOf, sameClass, yearLabel } from '../utils/classes';
+import { levelOf, sameClass, yearLabel } from '../utils/classes';
 import { clock, plural } from '../utils/format';
 import { RADIUS, useTheme } from '../theme';
 import useLoad from '../hooks/useLoad';
@@ -147,19 +147,13 @@ export default function TeacherHome() {
         <LogoutButton text="A lecture that is open stays open until its time ends." />
       </View>
 
-      {data && (data.roles?.length > 0 || data.classTeacherOf.length > 0 || data.classes.length > 0) && (
+      {data && data.classes.length > 0 && (
         <Enter style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 12 }}>
-          {data.classes.length > 0 && (
-            <Pill
-              text={`${plural(new Set(data.classes.map((c) => c.subject.toLowerCase())).size, 'subject')}, ${data.classes.length} ${data.classes.length === 1 ? 'class' : 'classes'}`}
-              icon="book-outline"
-              tone="plain"
-            />
-          )}
-          {data.classTeacherOf.length > 0 && <Pill text="Class teacher" icon="ribbon-outline" tone="primary" />}
-          {(data.roles || []).map((r) => (
-            <Pill key={`${r.role}${r.department}`} text={`${r.name}, ${DEPARTMENTS[r.department]?.name || r.department}`} icon="star-outline" tone="primary" />
-          ))}
+          <Pill
+            text={`${plural(new Set(data.classes.map((c) => c.subject.toLowerCase())).size, 'subject')}, ${data.classes.length} ${data.classes.length === 1 ? 'class' : 'classes'}`}
+            icon="book-outline"
+            tone="plain"
+          />
         </Enter>
       )}
 

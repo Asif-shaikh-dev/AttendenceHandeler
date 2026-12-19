@@ -45,9 +45,10 @@ if (require.main === module) {
   const [file, department, year, division] = process.argv.slice(2).filter((a) => !a.startsWith("--"));
   const apply = process.argv.includes("--apply");
   (async () => {
+    await mongoose.connect(process.env.MONGO_URI);
+    await require("../services/departments").refreshDepartments(); // departments added by the super admin
     const key = parseClassKey({ department, year, division });
     const rows = parseList(fs.readFileSync(file, "utf8"));
-    await mongoose.connect(process.env.MONGO_URI);
     const { added, updated } = await importList(key, rows, apply);
     console.log(`${department} ${year} ${division}: ${apply ? "" : "would have "}${added} added, ${updated} updated`);
     if (!apply) console.log("Preview only. Run again with --apply to save.");
