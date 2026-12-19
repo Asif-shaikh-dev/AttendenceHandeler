@@ -2,14 +2,15 @@ import React, { useEffect, useState } from 'react';
 import { RefreshControl, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import api from '../config/api';
 import { getSession } from '../utils/session';
-import { yearLabel } from '../utils/classes';
-import { attendanceAdvice, countdown } from '../utils/format';
+import { attendanceAdvice, clock, countdown, shortDay } from '../utils/format';
 import { RADIUS, useTheme } from '../theme';
 import useLoad from '../hooks/useLoad';
 import useStudentRegistration from '../hooks/useStudentRegistration';
-import { Button, Empty, Enter, LoadError, Loading, Meter, Press, Screen, Section, Txt } from '../components/ui';
+import LanyardCard from '../components/LanyardCard';
+import { Button, Empty, Enter, LinkButton, LoadError, Loading, Meter, Press, Screen, Section, Txt } from '../components/ui';
 
 const CHECK_EVERY = 20000;
 
@@ -17,7 +18,7 @@ const loadOpen = async () => {
   const { data } = await api.get('/sessions/active');
   return data.map((s) => ({ ...s, endsAt: Date.now() + s.remainingMs }));
 };
-const loadStats = async () => (await api.get('/students/me/attendance-stats')).data;
+const loadReport = async () => (await api.get('/students/me/report')).data;
 
 function OpenLecture({ lecture, now, onPress }) {
   const theme = useTheme();
@@ -64,13 +65,15 @@ export default function StudentHome() {
   const navigation = useNavigation();
   const student = getSession()?.user || {};
   const open = useLoad(loadOpen, CHECK_EVERY);
-  const stats = useLoad(loadStats, CHECK_EVERY * 3);
+  const stats = useLoad(loadReport, CHECK_EVERY * 3);
+  const insets = useSafeAreaInsets();
   const faceStatus = useStudentRegistration();
   const [now, setNow] = useState(Date.now());
   const [pulled, setPulled] = useState(false);
 
   const lectures = (open.data || []).filter((l) => l.endsAt > now);
   const ticking = lectures.length > 0;
+  const cardOnTop = !ticking && faceStatus !== 'missing'; // the lanyard then hangs from the top of the screen
   useEffect(() => {
     setNow(Date.now());
     if (!ticking) return undefined;
@@ -89,10 +92,12 @@ export default function StudentHome() {
       inTabs
       refreshControl={<RefreshControl refreshing={pulled} onRefresh={refresh} tintColor={theme.primary} colors={[theme.primary]} />}
     >
-      <Txt kind="title">Hi, {student.name?.split(' ')[0]}</Txt>
-      <Txt color="muted" style={{ marginBottom: 22 }}>
-        {yearLabel(student)}, Division {student.division}, Roll {student.rollNo}
-      </Txt>
+      {lectures.length > 0 && (
+        <>
+          <Txt kind="title">Hi, {student.name?.split(' ')[0]}</Txt>
+          <Txt color="muted" style={{ marginBottom: 16 }}>A lecture is open. Mark your attendance before the time runs out.</Txt>
+        </>
+      )}
 
       {faceStatus === 'missing' && (
         <Enter style={{ marginBottom: 14 }}>
@@ -113,11 +118,7 @@ export default function StudentHome() {
         </Enter>
       )}
 
-      {open.loading && !open.data ? (
-        <Loading rows={1} height={140} />
-      ) : open.error ? (
-        <LoadError message={open.error} onRetry={() => open.reload()} />
-      ) : lectures.length ? (
+      {lectures.length > 0 && (
         <View style={{ gap: 12 }}>
           {lectures.map((lecture, i) => (
             <Enter key={lecture.sessionId} order={i}>
@@ -131,7 +132,18 @@ export default function StudentHome() {
             </Enter>
           ))}
         </View>
-      ) : (
+      )}
+
+      <View style={{ marginTop: cardOnTop ? 0 : 24 }}>
+        <LanyardCard student={student} report={stats.data} fromTop={cardOnTop ? insets.top + 12 : 24} />
+        <Txt kind="small" color="muted" center style={{ marginBottom: 18 }}>Tap the card to turn it over. Drag it to swing.</Txt>
+      </View>
+
+      {open.loading && !open.data ? (
+        <Loading rows={1} height={90} />
+      ) : open.error ? (
+        <LoadError message={open.error} onRetry={() => open.reload()} />
+      ) : !lectures.length && (
         <Empty
           icon="time-outline"
           title="No lecture is open"
@@ -164,6 +176,41 @@ export default function StudentHome() {
           </>
         )}
       </Section>
+
+      {stats.data && (
+        <Section
+          title="Recent absences"
+          action={<LinkButton title="Full report" onPress={() => navigation.navigate('Report')} />}
+        >
+          {!stats.data.absences.length ? (
+            <Txt color="muted">You have not missed a lecture this year.</Txt>
+          ) : stats.data.absences.slice(0, 4).map((a, i) => (
+            <Enter
+              key={a.sessionId}
+              order={i}
+              style={{
+                flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12,
+                borderTopWidth: i ? 1 : 0, borderTopColor: theme.border,
+              }}
+            >
+              <Ionicons name="close-circle" size={22} color={theme.absent} />
+              <View style={{ flex: 1 }}>
+                <Txt kind="strong">{a.subject}</Txt>
+                <Txt kind="small" color="muted">{shortDay(a.date)}, {clock(a.openedAt)}{a.teacherName ? `, ${a.teacherName}` : ''}</Txt>
+              </View>
+            </Enter>
+          ))}
+          {stats.data.absentCount > 4 && (
+            <Button
+              title={`See all ${stats.data.absentCount} absences`}
+              kind="soft"
+              icon="list"
+              onPress={() => navigation.navigate('Report')}
+              style={{ marginTop: 10 }}
+            />
+          )}
+        </Section>
+      )}
     </Screen>
   );
 }

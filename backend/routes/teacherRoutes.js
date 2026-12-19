@@ -4,6 +4,7 @@ const { requireAuth } = require("../middleware/auth");
 const { loginLimit, registerLimit } = require("../middleware/limits");
 const teacher = require("../controllers/teacherController");
 const classTeacher = require("../controllers/classTeacherController");
+const tools = require("../controllers/teacherToolsController");
 
 const router = express.Router();
 const auth = requireAuth("teacher");
@@ -25,6 +26,10 @@ router.post("/sessions/:sessionId/finalize", auth, teacher.finalizeSession);
 router.post("/sessions/:sessionId/resend-emails", auth, teacher.resendEmails);
 
 router.get("/history", auth, teacher.history);
+
+router.get("/dashboard", auth, tools.dashboard);
+router.get("/search", auth, tools.searchStudents);
+router.get("/student", auth, tools.studentDetail);
 
 router.get("/students", auth, classTeacher.listStudents);
 router.post("/students", auth, classTeacher.addStudent);

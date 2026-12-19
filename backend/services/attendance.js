@@ -2,6 +2,7 @@ const AttendLog = require("../models/AttendLog");
 const AttendSession = require("../models/AttendSession");
 const AttendTeacher = require("../models/AttendTeacher");
 const { getRoster, admissionSubjects, takesSubject, logIds } = require("./classList");
+const { sameText } = require("../utils/classes");
 const { academicYearOf } = require("../utils/time");
 const { isLocked } = require("../utils/lock");
 
@@ -19,6 +20,19 @@ const summary = (attended, total) => {
 
 const isLive = (session) => session.isOpen && session.closesAt > new Date();
 
+// A student as the attendance functions need them. Someone on the class list without an
+// app account has no studentId; their marks are kept under the roll number.
+const personOf = (student) => ({
+  department: student.department, year: student.year, division: student.division,
+  rollNo: student.rollNo, studentId: String(student._id),
+});
+
+const teacherNames = async (sessions) => {
+  const ids = [...new Set(sessions.map((s) => s.teacherId))];
+  const teachers = await AttendTeacher.find({ teacherId: { $in: ids } }).select("teacherId name").lean();
+  return new Map(teachers.map((t) => [t.teacherId, t.name]));
+};
+
 // The lectures of one student with "present", "absent" or "open" (still time to mark).
 const studentLectures = async (student, filter) => {
   const [sessions, subjects] = await Promise.all([
@@ -31,7 +45,7 @@ const studentLectures = async (student, filter) => {
   const mine = sessions.filter((s) => takesSubject(subjects, s.subject));
 
   const logs = await AttendLog.find({
-    studentId: { $in: logIds({ studentId: String(student._id), rollNo: student.rollNo }) },
+    studentId: { $in: logIds(student) },
     sessionId: { $in: mine.map((s) => String(s._id)) },
   }).select("sessionId attendanceMethod").lean();
   const marked = new Map(logs.map((l) => [l.sessionId, l.attendanceMethod]));
@@ -44,7 +58,7 @@ const studentLectures = async (student, filter) => {
 
 // Counts only lectures really held for this class in the current academic year.
 exports.studentStats = async (student) => {
-  const lectures = (await studentLectures(student, { academicYear: academicYearOf() }))
+  const lectures = (await studentLectures(personOf(student), { academicYear: academicYearOf() }))
     .filter((l) => l.status !== "open");
   const bySubject = new Map();
   for (const { session, status } of lectures) {
@@ -61,10 +75,8 @@ exports.studentStats = async (student) => {
 
 // One month ("2026-12") of lectures grouped by day.
 exports.studentCalendar = async (student, month) => {
-  const lectures = await studentLectures(student, { date: { $gte: `${month}-01`, $lte: `${month}-31` } });
-  const teachers = await AttendTeacher.find({ teacherId: { $in: lectures.map((l) => l.session.teacherId) } })
-    .select("teacherId name").lean();
-  const names = new Map(teachers.map((t) => [t.teacherId, t.name]));
+  const lectures = await studentLectures(personOf(student), { date: { $gte: `${month}-01`, $lte: `${month}-31` } });
+  const names = await teacherNames(lectures.map((l) => l.session));
 
   const days = {};
   for (const { session, status, method } of lectures) {
@@ -75,6 +87,93 @@ exports.studentCalendar = async (student, month) => {
   }
   const counted = lectures.filter((l) => l.status !== "open");
   return { month, days, ...summary(counted.filter((l) => l.status === "present").length, counted.length) };
+};
+
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const weekdayOf = (day) => (new Date(`${day}T12:00:00Z`).getUTCDay() + 6) % 7; // Monday is 0
+
+// Everything about one student's attendance this academic year: when they were absent,
+// in which subjects, on which weekdays, month by month, and their streaks.
+// `onlySubjects` limits it to some subjects (for example those a teacher teaches).
+exports.attendanceReport = async (person, { onlySubjects } = {}) => {
+  const academicYear = academicYearOf();
+  let lectures = await studentLectures(person, { academicYear });
+  if (onlySubjects) lectures = lectures.filter((l) => onlySubjects.some((s) => sameText(s, l.session.subject)));
+  const names = await teacherNames(lectures.map((l) => l.session));
+  const item = ({ session, status, method }) => ({
+    sessionId: session._id, date: session.date, openedAt: session.openedAt, subject: session.subject,
+    teacherName: names.get(session.teacherId) || "", status, method: method || null,
+  });
+
+  const decided = lectures.filter((l) => l.status !== "open"); // oldest first
+  const present = decided.filter((l) => l.status === "present").length;
+
+  const subjects = new Map();
+  const months = new Map();
+  const weekdays = WEEKDAYS.map((day) => ({ day, absent: 0, total: 0 }));
+  const days = new Map();
+  for (const { session, status } of decided) {
+    const absent = status === "absent";
+    const subject = subjects.get(session.subject) || { attended: 0, total: 0, lastAbsent: null };
+    subject.total += 1;
+    if (absent) subject.lastAbsent = session.date;
+    else subject.attended += 1;
+    subjects.set(session.subject, subject);
+
+    const month = months.get(session.date.slice(0, 7)) || { attended: 0, total: 0 };
+    month.total += 1;
+    if (!absent) month.attended += 1;
+    months.set(session.date.slice(0, 7), month);
+
+    const weekday = weekdays[weekdayOf(session.date)];
+    weekday.total += 1;
+    if (absent) weekday.absent += 1;
+
+    const day = days.get(session.date) || { absent: 0, total: 0 };
+    day.total += 1;
+    if (absent) day.absent += 1;
+    days.set(session.date, day);
+  }
+
+  // Streaks count lectures in the order they were held.
+  let best = 0;
+  let run = 0;
+  let worstAbsentRun = 0;
+  let absentRun = 0;
+  for (const { status } of decided) {
+    if (status === "present") {
+      run += 1;
+      absentRun = 0;
+    } else {
+      run = 0;
+      absentRun += 1;
+    }
+    best = Math.max(best, run);
+    worstAbsentRun = Math.max(worstAbsentRun, absentRun);
+  }
+  const current = run; // present in a row, up to the latest lecture
+
+  const absences = decided.filter((l) => l.status === "absent").map(item).reverse(); // newest first
+  const dayList = [...days];
+  return {
+    academicYear,
+    overall: summary(present, decided.length),
+    absentCount: decided.length - present,
+    subjects: [...subjects]
+      .map(([subject, r]) => ({ subject, ...summary(r.attended, r.total), absent: r.total - r.attended, lastAbsent: r.lastAbsent }))
+      .sort((a, b) => Number(a.percentage) - Number(b.percentage)),
+    months: [...months].map(([month, r]) => ({ month, ...summary(r.attended, r.total) })),
+    weekdays,
+    days: {
+      fullyAbsent: dayList.filter(([, d]) => d.absent === d.total).map(([day]) => day).reverse(),
+      partlyAbsent: dayList.filter(([, d]) => d.absent > 0 && d.absent < d.total).length,
+      fullyPresent: dayList.filter(([, d]) => d.absent === 0).length,
+    },
+    streaks: { current, best, worstAbsentRun },
+    lastAbsent: absences[0] || null,
+    absences,
+    recent: decided.slice(-10).map(item).reverse(),
+  };
 };
 
 // The class list of one lecture with P or A for everyone.
@@ -119,9 +218,11 @@ exports.lectureCounts = async (sessions) => {
   });
 };
 
-exports.classHistory = async ({ teacherId, lectureClass, from, to }) => {
+// Lectures between two days, or of a whole academic year when `academicYear` is given.
+exports.classHistory = async ({ teacherId, lectureClass, from, to, academicYear }) => {
+  const when = academicYear ? { academicYear } : { date: { $gte: from, $lte: to } };
   const [sessions, roster] = await Promise.all([
-    AttendSession.find({ teacherId, ...lectureClass, openedAt: { $ne: null }, date: { $gte: from, $lte: to } })
+    AttendSession.find({ teacherId, ...lectureClass, openedAt: { $ne: null }, ...when })
       .sort({ openedAt: -1 }).lean(),
     getRoster(lectureClass, lectureClass.subject),
   ]);
@@ -146,3 +247,6 @@ exports.classHistory = async ({ teacherId, lectureClass, from, to }) => {
   }));
   return { from, to, history, students, defaulters: students.filter((s) => s.isDefaulter) };
 };
+
+exports.personOf = personOf;
+exports.REQUIRED_PERCENT = REQUIRED_PERCENT;

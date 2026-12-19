@@ -6,6 +6,7 @@ const ClassTeacher = require("../models/ClassTeacher");
 const { lectureCounts } = require("../services/attendance");
 const { signToken } = require("../middleware/auth");
 const { parseClassKey, parseDepartment, sameClass, sameText } = require("../utils/classes");
+const { parseRoles } = require("../utils/roles");
 const { dayOf } = require("../utils/time");
 const HttpError = require("../utils/httpError");
 const v = require("../utils/validate");
@@ -108,7 +109,7 @@ const requireOwnDepartment = async (req) => {
 exports.listTeachers = async (req, res) => {
   const { department } = await currentAdmin(req);
   const [teachers, classTeachers] = await Promise.all([
-    AttendTeacher.find().select("name email department classes").sort({ name: 1 }).lean(),
+    AttendTeacher.find().select("name email department classes roles").sort({ name: 1 }).lean(),
     ClassTeacher.find({ department }).populate("teacher", "name").lean(),
   ]);
   res.json({
@@ -116,6 +117,7 @@ exports.listTeachers = async (req, res) => {
     teachers: teachers.map((t) => ({
       id: t._id, name: t.name, email: t.email, own: t.department === department,
       classes: (t.classes || []).filter((c) => c.department === department),
+      roles: (t.roles || []).filter((r) => r.department === department).map((r) => r.role),
     })),
     classTeachers: classTeachers.filter((c) => c.teacher)
       .map((c) => ({ year: c.year, division: c.division, teacherId: c.teacher._id, name: c.teacher.name })),
@@ -152,22 +154,55 @@ exports.removeTeacher = async (req, res) => {
   res.json({ message: "Teacher removed" });
 };
 
+// One value or a list of them, each checked by `parse`.
+const listOf = (many, one, parse, max = 10) => {
+  const values = many === undefined ? [one] : many;
+  if (!Array.isArray(values) || !values.length || values.length > max) throw new HttpError(400, "Choose up to 10");
+  return values.map(parse);
+};
+
+// Gives one or more subjects in one or more divisions of a year: { subjects: [...], year, divisions: [...] }.
+// The older form { subject, year, division } still works.
 exports.assignClass = async (req, res) => {
-  const { key } = await requireOwnDepartment(req);
+  const { department } = await currentAdmin(req);
+  const keys = listOf(req.body.divisions, req.body.division,
+    (division) => parseClassKey({ department, year: req.body.year, division }));
+  const subjects = listOf(req.body.subjects, req.body.subject, (s) => v.text(s, "Subject", 50))
+    .filter((s, i, all) => all.findIndex((x) => sameText(x, s)) === i);
   const teacher = await findTeacher(req.params.id);
-  const added = { subject: v.text(req.body.subject, "Subject", 50), ...key };
-  if (teacher.classes.some((c) => sameClass(c, added))) throw new HttpError(409, "The teacher already has this class");
-  if (teacher.classes.length >= MAX_CLASSES) throw new HttpError(400, `A teacher can have up to ${MAX_CLASSES} classes`);
 
   // "java" and "Java" must not become two subjects.
-  const others = await AttendTeacher.find({ "classes.department": key.department }).select("classes").lean();
-  const known = others.flatMap((t) => t.classes)
-    .find((c) => c.department === key.department && sameText(c.subject, added.subject));
-  if (known) added.subject = known.subject;
+  const others = await AttendTeacher.find({ "classes.department": department }).select("classes").lean();
+  const known = others.flatMap((t) => t.classes).filter((c) => c.department === department);
+  const spelling = (subject) => known.find((c) => sameText(c.subject, subject))?.subject || subject;
 
-  teacher.classes.push(added);
+  let added = 0;
+  for (const subject of subjects.map(spelling)) {
+    for (const key of keys) {
+      const lectureClass = { subject, ...key };
+      if (!teacher.classes.some((c) => sameClass(c, lectureClass))) {
+        teacher.classes.push(lectureClass);
+        added += 1;
+      }
+    }
+  }
+  if (!added) throw new HttpError(409, "The teacher already has these classes");
+  if (teacher.classes.length > MAX_CLASSES) throw new HttpError(400, `A teacher can have up to ${MAX_CLASSES} classes`);
   await teacher.save();
-  res.status(201).json({ message: "Class given" });
+  res.status(201).json({ message: added === 1 ? "Class given" : `${added} classes given`, added });
+};
+
+// Replaces the teacher's roles in the HOD's department. Roles in other departments stay.
+exports.setRoles = async (req, res) => {
+  const { department } = await currentAdmin(req);
+  const roles = parseRoles(req.body.roles);
+  const teacher = await findTeacher(req.params.id);
+  teacher.roles = [
+    ...(teacher.roles || []).filter((r) => r.department !== department),
+    ...roles.map((role) => ({ role, department })),
+  ];
+  await teacher.save();
+  res.json({ message: roles.length ? "Roles saved" : "Roles removed" });
 };
 
 exports.unassignClass = async (req, res) => {

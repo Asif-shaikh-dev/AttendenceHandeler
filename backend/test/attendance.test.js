@@ -533,3 +533,80 @@ test("the HOD graph counts present students per lecture", async () => {
   const { lectures } = (await api("GET", "/admin/lectures?days=7", hod)).body;
   assert.deepEqual(lectures.map((l) => [l.subject, l.teacherName, l.present, l.total]), [["DBMS", "T", 1, 3]]);
 });
+
+test("the student report lists each absence, with streaks and day counts", async () => {
+  const first = await start();
+  await mark(first.sessionId);
+  await stop(first.sessionId);
+  const second = await start({ newLecture: true });
+  await stop(second.sessionId);
+
+  const { status, body } = await api("GET", "/students/me/report", student);
+  assert.equal(status, 200);
+  assert.deepEqual([body.overall.attendedClasses, body.overall.totalClasses, body.absentCount], [1, 2, 1]);
+  assert.deepEqual(body.absences.map((a) => [a.subject, a.teacherName]), [["DBMS", "T"]]);
+  assert.deepEqual(body.streaks, { current: 0, best: 1, worstAbsentRun: 1 });
+  assert.deepEqual([body.days.fullyAbsent, body.days.partlyAbsent], [[], 1]);
+  assert.equal(body.subjects[0].absent, 1);
+  assert.equal(body.months.length, 1);
+  assert.equal((await api("GET", "/students/me/report", teacher)).status, 403);
+});
+
+test("a teacher finds students by roll number or name in their own classes only", async () => {
+  const search = async (token, text) => (await api("GET", `/teachers/search?${q({ q: text })}`, token)).body;
+  const byRoll = await search(teacher, "5");
+  assert.deepEqual(byRoll.results.map((r) => [r.department, r.year, r.division, r.rollNo, r.name, r.hasAccount, r.reason]),
+    [["BSC_CS", "FY", "A", 5, "S5", true, "teaches"]]);
+  assert.deepEqual((await search(teacher, "s6")).results.map((r) => r.rollNo), [6]);
+  assert.deepEqual((await search(teacher, ".*")).results, []); // no regular expressions from the user
+  assert.equal((await api("GET", "/teachers/search", teacher)).status, 400);
+
+  await mark((await start()).sessionId);
+  const detail = await api("GET", `/teachers/student?${q({ department: "BSC_CS", year: "FY", division: "A", rollNo: 5 })}`, teacher);
+  assert.equal(detail.status, 200);
+  assert.deepEqual(detail.body.mySubjects, ["DBMS"]);
+  assert.equal(detail.body.student.email, "a@x.in");
+  const noAccount = await api("GET", `/teachers/student?${q({ department: "BSC_CS", year: "FY", division: "A", rollNo: 6 })}`, teacher);
+  assert.deepEqual([noAccount.status, noAccount.body.student.hasAccount], [200, false]);
+  assert.equal((await api("GET", `/teachers/student?${q({ department: "BCOM", year: "FY", division: "A", rollNo: 5 })}`, teacher)).status, 403);
+  assert.equal((await api("GET", `/teachers/student?${q({ department: "BSC_CS", year: "FY", division: "A", rollNo: 99 })}`, teacher)).status, 404);
+});
+
+test("an HOD gives several subjects at once and roles that widen student search", async () => {
+  const { hod } = await makeHod();
+  const { id } = (await api("POST", "/admin/teachers", hod, { name: "New", email: "new.one@mce.com", password: "teach-pass-1" })).body;
+  const token = (await api("POST", "/teachers/login", null, { email: "new.one@mce.com", password: "teach-pass-1" })).body.token;
+  assert.deepEqual((await api("GET", `/teachers/search?q=5`, token)).body.results, []);
+
+  const give = (body) => api("POST", `/admin/teachers/${id}/classes`, hod, body);
+  const many = await give({ subjects: ["Java", "python", "java"], year: "SY", divisions: ["A", "B"] });
+  assert.deepEqual([many.status, many.body.added], [201, 4]);
+  assert.equal((await give({ subjects: ["Java"], year: "SY", divisions: ["A"] })).status, 409);
+  assert.equal((await give({ subjects: [], year: "SY", divisions: ["A"] })).status, 400);
+  assert.equal((await api("GET", "/teachers/classes", token)).body.classes.length, 4);
+
+  const roles = (r) => api("POST", `/admin/teachers/${id}/roles`, hod, { roles: r });
+  assert.equal((await roles(["boss"])).status, 400);
+  assert.equal((await roles("coordinator")).status, 400);
+  assert.equal((await roles(["coordinator", "lab"])).status, 200);
+  const listed = (await api("GET", "/admin/teachers", hod)).body.teachers.find((t) => t.id === id);
+  assert.deepEqual(listed.roles, ["coordinator", "lab"]);
+  assert.deepEqual((await api("GET", "/teachers/classes", token)).body.roles.map((r) => r.name), ["Attendance coordinator", "Lab in-charge"]);
+
+  const found = (await api("GET", `/teachers/search?q=5`, token)).body;
+  assert.deepEqual([found.departments, found.results.map((r) => r.reason)], [["BSC_CS"], ["role"]]);
+  await roles([]);
+  assert.deepEqual((await api("GET", `/teachers/search?q=5`, token)).body.results, []);
+});
+
+test("the teacher dashboard sums up the year for each class", async () => {
+  const s = await start();
+  await mark(s.sessionId);
+  await stop(s.sessionId);
+  const { status, body } = await api("GET", "/teachers/dashboard", teacher);
+  assert.equal(status, 200);
+  assert.deepEqual([body.totals.lectures, body.totals.today, body.totals.classes, body.totals.subjects], [1, 1, 2, 2]);
+  const dbms = body.classes.find((c) => c.subject === "DBMS");
+  assert.deepEqual([dbms.lectures, dbms.studentCount, dbms.defaulters.map((d) => d.rollNo)], [1, 3, [1, 6]]);
+  assert.equal(body.classes.find((c) => c.subject === "English").average, null);
+});

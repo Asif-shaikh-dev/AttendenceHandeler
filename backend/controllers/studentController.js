@@ -5,7 +5,7 @@ const AttendSession = require("../models/AttendSession");
 const Template = require("../models/TeacherStudentTemplate");
 const face = require("../services/faceService");
 const AttendTeacher = require("../models/AttendTeacher");
-const { studentStats, studentCalendar } = require("../services/attendance");
+const { studentStats, studentCalendar, attendanceReport, personOf } = require("../services/attendance");
 const { admissionSubjects, takesSubject } = require("../services/classList");
 const { parseClassKey } = require("../utils/classes");
 const { signToken } = require("../middleware/auth");
@@ -91,6 +91,10 @@ exports.getCalendar = async (req, res) => {
   if (typeof month !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) throw new HttpError(400, "Invalid month");
   res.json(await studentCalendar(await currentStudent(req), month));
 };
+
+// When and where the student was absent this academic year.
+exports.getReport = async (req, res) =>
+  res.json(await attendanceReport(personOf(await currentStudent(req))));
 
 exports.getStats = async (req, res) =>
   res.json({ success: true, ...(await studentStats(await currentStudent(req))) });

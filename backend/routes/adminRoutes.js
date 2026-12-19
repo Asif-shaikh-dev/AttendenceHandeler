@@ -22,6 +22,7 @@ router.post("/teachers/:id/password", hod, admin.setTeacherPassword);
 router.delete("/teachers/:id", hod, admin.removeTeacher);
 router.post("/teachers/:id/classes", hod, admin.assignClass);
 router.post("/teachers/:id/classes/remove", hod, admin.unassignClass);
+router.post("/teachers/:id/roles", hod, admin.setRoles);
 router.post("/class-teacher", hod, admin.setClassTeacher);
 router.get("/lectures", hod, admin.lectures);
 

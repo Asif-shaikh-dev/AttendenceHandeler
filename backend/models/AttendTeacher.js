@@ -10,6 +10,8 @@ const teacherSchema = new mongoose.Schema({
   subject: String,
   year: String,
   classes: [{ _id: false, subject: String, department: String, year: String, division: String }],
+  // Duties given by an HOD, for that HOD's department. The list is in utils/roles.js.
+  roles: [{ _id: false, role: String, department: String }],
 });
 
 teacherSchema.index({ email: 1 }, { unique: true });

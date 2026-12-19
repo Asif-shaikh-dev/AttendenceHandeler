@@ -6,7 +6,8 @@ import api from '../config/api';
 import { useTheme } from '../theme';
 import useLoad from '../hooks/useLoad';
 import useSave from '../hooks/useSave';
-import { Button, Empty, Enter, Field, IconButton, LoadError, Loading, Press, Screen, Sheet, Tabs, Txt } from '../components/ui';
+import { ROLES } from '../utils/roles';
+import { Button, Empty, Enter, Field, IconButton, LoadError, Loading, Pill, Press, Screen, Sheet, Tabs, Txt } from '../components/ui';
 
 const load = async () => (await api.get('/admin/teachers')).data;
 const EMPTY = { name: '', email: '', password: '' };
@@ -32,7 +33,8 @@ export default function HodTeachers() {
     navigation.navigate('HodTeacher', { id }); // next, choose the classes
   };
 
-  const own = data?.teachers.filter((t) => t.own || t.classes.length) || [];
+  const own = data?.teachers.filter((t) => t.own || t.classes.length || t.roles?.length) || [];
+  const classTeacherOf = (t) => (data?.classTeachers || []).filter((c) => c.teacherId === t.id);
   const shown = view === 'own' ? own : data?.teachers || [];
 
   return (
@@ -49,7 +51,7 @@ export default function HodTeachers() {
         ) : !data ? (
           <Loading rows={5} />
         ) : !shown.length ? (
-          <Empty icon="person-add-outline" title="No teachers yet" text="Add a teacher, then choose the subjects and classes they teach.">
+          <Empty icon="person-add-outline" title="No teachers yet" text="Add a teacher, then choose their subjects, classes and roles.">
             <Button title="Add a teacher" icon="add" onPress={() => setForm(EMPTY)} />
           </Empty>
         ) : shown.map((t, i) => (
@@ -65,9 +67,17 @@ export default function HodTeachers() {
                 <Txt kind="strong">{t.name}</Txt>
                 <Txt kind="small" color="muted">
                   {t.classes.length
-                    ? t.classes.map((c) => `${c.subject} (${c.year} ${c.division})`).join(', ')
+                    ? [...new Set(t.classes.map((c) => c.subject))]
+                      .map((subject) => `${subject} (${t.classes.filter((c) => c.subject === subject).map((c) => `${c.year} ${c.division}`).join(', ')})`)
+                      .join(', ')
                     : 'No classes in your department'}
                 </Txt>
+                {(t.roles?.length > 0 || classTeacherOf(t).length > 0) && (
+                  <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 6, marginTop: 6 }}>
+                    {classTeacherOf(t).map((c) => <Pill key={`${c.year}${c.division}`} text={`Class teacher ${c.year} ${c.division}`} tone="present" />)}
+                    {t.roles.map((r) => <Pill key={r} text={ROLES[r]?.name || r} tone="primary" />)}
+                  </View>
+                )}
               </View>
               <Ionicons name="chevron-forward" size={18} color={theme.muted} />
             </Press>

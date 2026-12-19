@@ -7,11 +7,15 @@ import AuthScreen from '../screens/AuthScreen';
 import StudentHome from '../screens/StudentHome';
 import StudentCalendar from '../screens/StudentCalendar';
 import StudentProfile from '../screens/StudentProfile';
+import StudentReport from '../screens/StudentReport';
 import MarkAttendance from '../screens/MarkAttendance';
 import FaceDetection from '../screens/FaceDetection';
 import TeacherLogin from '../screens/TeacherLogin';
 import RegisterTeacher from '../screens/RegisterTeacher';
 import TeacherHome from '../screens/TeacherHome';
+import TeacherSearch from '../screens/TeacherSearch';
+import TeacherInsights from '../screens/TeacherInsights';
+import TeacherStudent from '../screens/TeacherStudent';
 import ClassAttendance from '../screens/ClassAttendance';
 import ClassHistory from '../screens/ClassHistory';
 import ClassStudents from '../screens/ClassStudents';
@@ -53,7 +57,13 @@ const makeTabs = (pages) => function Pages() {
 const StudentTabs = makeTabs({
   Home: [StudentHome, 'home'],
   Calendar: [StudentCalendar, 'calendar'],
+  Report: [StudentReport, 'analytics'],
   Profile: [StudentProfile, 'person'],
+});
+const TeacherTabs = makeTabs({
+  Classes: [TeacherHome, 'school'],
+  Search: [TeacherSearch, 'search'],
+  Overview: [TeacherInsights, 'stats-chart'],
 });
 const HodTabs = makeTabs({
   Attendance: [HodOverview, 'bar-chart'],
@@ -70,7 +80,8 @@ const student = {
 };
 const teacher = {
   TeacherLogin: forTeacher(TeacherLogin),
-  TeacherHome: forTeacher(TeacherHome),
+  Teacher: forTeacher(TeacherTabs),
+  TeacherStudent: forTeacher(TeacherStudent),
   ClassAttendance: forTeacher(ClassAttendance),
   ClassHistory: forTeacher(ClassHistory),
   ClassStudents: forTeacher(ClassStudents),

@@ -9,7 +9,7 @@ import { Button, Field, LinkButton, Screen, Tabs, TopBar, Txt } from '../compone
 const ROLES = [
   { value: 'teacher', label: 'Teacher' }, { value: 'hod', label: 'HOD' }, { value: 'superadmin', label: 'Super admin' },
 ];
-const HOME = { teacher: 'TeacherHome', hod: 'Hod', superadmin: 'SuperAdminHome' };
+const HOME = { teacher: 'Teacher', hod: 'Hod', superadmin: 'SuperAdminHome' };
 
 export default function TeacherLogin() {
   const navigation = useNavigation();
