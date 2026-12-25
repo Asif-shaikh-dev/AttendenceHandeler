@@ -25,7 +25,7 @@ from datetime import datetime, timedelta
 from functools import wraps
  
 import numpy as np
-from flask import request, jsonify
+from flask import g, request, jsonify
  
 logger = logging.getLogger(__name__)
  
@@ -156,6 +156,18 @@ def _sync_loop(face_cache, collection):
 # 3. INSTANCE HEADERS + START SYNC
 # ----------------------------------------------------------------------------
 def install_lb_support(app, face_cache, face_encodings_collection):
+    @app.before_request
+    def start_timer():
+        g.started = time.time()
+
+    @app.after_request
+    def log_request(resp):
+        # One line per request, so each server's work can be watched live. Health checks are left out.
+        if request.endpoint != "health_check":
+            seconds = time.time() - g.get("started", time.time())
+            logger.info("%s -> %s in %.2fs", request.endpoint, resp.status_code, seconds)
+        return resp
+
     @app.after_request
     def add_instance_headers(resp):
         port = request.environ.get("SERVER_PORT") or os.environ.get("INSTANCE_PORT", "?")
