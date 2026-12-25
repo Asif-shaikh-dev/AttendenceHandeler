@@ -695,6 +695,12 @@ test("the super admin runs a load test on the face servers", async () => {
   assert.deepEqual([failed.result, failed.error], [null, "The face servers did not accept the test: 403 Forbidden"]);
 });
 
+test("the server and the app know the same looks", () => {
+  const themes = require("fs").readFileSync(require("path").join(__dirname, "../../frontend/theme/themes.js"), "utf8");
+  const names = [...themes.slice(themes.indexOf("export const LOOKS")).matchAll(/^  (\w+): look\(/gm)].map((m) => m[1]);
+  assert.deepEqual(names, require("../services/look").LOOKS);
+});
+
 test("the super admin changes the look of the app for everyone", async () => {
   const { boss, hod } = await makeHod();
   const shown = async () => (await fetch(`${url}/api/departments`)).headers.get("x-app-look"); // no login needed

@@ -21,6 +21,7 @@ import {
 
 const load = async () => (await api.get('/admin/hods')).data.hods;
 const PERIODS = [{ value: 'year', label: 'This year' }, { value: 30, label: '30 days' }, { value: 7, label: '7 days' }];
+const SMALL = { flex: 1, minHeight: 44, paddingVertical: 8 }; // the buttons at the bottom
 const EMPTY_HOD = { name: '', email: '', password: '', department: '' };
 const EMPTY_DEPARTMENT = { name: '', level: 'senior' };
 
@@ -113,8 +114,8 @@ export default function SuperAdminHome() {
       inTabs
       footer={(
         <View style={{ flexDirection: 'row', gap: 10 }}>
-          <Button title="Department" icon="add" kind="soft" onPress={() => setDepartmentForm(EMPTY_DEPARTMENT)} style={{ flex: 1 }} />
-          <Button title="HOD" icon="add" onPress={() => setHodForm(EMPTY_HOD)} style={{ flex: 1 }} />
+          <Button title="Department" icon="add" kind="soft" onPress={() => setDepartmentForm(EMPTY_DEPARTMENT)} style={SMALL} />
+          <Button title="HOD" icon="add" onPress={() => setHodForm(EMPTY_HOD)} style={SMALL} />
         </View>
       )}
     >

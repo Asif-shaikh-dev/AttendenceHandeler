@@ -1,10 +1,10 @@
-// Where the super admin chooses how the app looks for everyone.
+// Where the super admin chooses how the app looks for everyone, and an HOD how their own pages look.
 import React, { useEffect, useState } from 'react';
 import { View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import api from '../config/api';
 import { useTheme } from '../theme';
-import { useLook } from '../theme/look';
+import { chooseOwnLook, useLook, useOwnLook } from '../theme/look';
 import { LOOKS } from '../theme/themes';
 import useSave from '../hooks/useSave';
 import { Button, Press, Sheet, Txt } from './ui';
@@ -26,18 +26,39 @@ function MiniPage({ theme, size = 1 }) {
   );
 }
 
-// Student, teacher and HOD side by side.
-export const LookPreview = ({ name, size }) => {
+// Student, teacher and HOD side by side, or only the HOD's page.
+export const LookPreview = ({ name, size, onlyHod }) => {
   const { student, teacher, admin } = LOOKS[name];
   return (
     <View style={{ flexDirection: 'row', gap: 4 }}>
-      {[student, teacher, admin].map((theme, i) => <MiniPage key={i} theme={theme} size={size} />)}
+      {(onlyHod ? [admin] : [student, teacher, admin]).map((theme, i) => <MiniPage key={i} theme={theme} size={size} />)}
     </View>
   );
 };
 
-export default function LookSheet({ open, onClose }) {
+function LookRow({ name, title, text, on, onPress, onlyHod }) {
   const theme = useTheme();
+  return (
+    <Press
+      onPress={onPress}
+      accessibilityLabel={`${title}. ${text}`}
+      accessibilityState={{ selected: on }}
+      style={{
+        flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 7, paddingHorizontal: 12, borderRadius: theme.radius.medium,
+        borderWidth: 2, borderColor: on ? theme.primary : theme.border, backgroundColor: on ? theme.primarySoft : theme.surface,
+      }}
+    >
+      <LookPreview name={name} size={0.8} onlyHod={onlyHod} />
+      <View style={{ flex: 1 }}>
+        <Txt kind="strong" color={on ? 'onPrimarySoft' : 'text'}>{title}</Txt>
+        <Txt kind="small" color={on ? 'onPrimarySoft' : 'muted'}>{text}</Txt>
+      </View>
+      {on && <Ionicons name="checkmark-circle" size={24} color={theme.primary} />}
+    </Press>
+  );
+}
+
+export default function LookSheet({ open, onClose }) {
   const current = useLook();
   const [picked, setPicked] = useState(current);
   const [save, saving] = useSave();
@@ -52,33 +73,47 @@ export default function LookSheet({ open, onClose }) {
     <Sheet
       open={open}
       title="Look of the app"
-      text="Changes the app for all students, teachers and HODs."
+      text="Changes the app for all students, teachers and HODs. HODs who chose their own look keep it."
       onClose={onClose}
+      footer={(
+        <>
+          <Button title="Use for everyone" icon="color-palette-outline" onPress={apply} loading={saving} disabled={picked === current} />
+          <Button title="Cancel" kind="plain" onPress={onClose} />
+        </>
+      )}
     >
-      {Object.entries(LOOKS).map(([name, look]) => {
-        const on = name === picked;
-        return (
-          <Press
-            key={name}
-            onPress={() => setPicked(name)}
-            accessibilityLabel={`${look.name}. ${look.text}`}
-            accessibilityState={{ selected: on }}
-            style={{
-              flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 7, paddingHorizontal: 12, borderRadius: theme.radius.medium,
-              borderWidth: 2, borderColor: on ? theme.primary : theme.border, backgroundColor: on ? theme.primarySoft : theme.surface,
-            }}
-          >
-            <LookPreview name={name} size={0.8} />
-            <View style={{ flex: 1 }}>
-              <Txt kind="strong" color={on ? 'onPrimarySoft' : 'text'}>{look.name}</Txt>
-              <Txt kind="small" color={on ? 'onPrimarySoft' : 'muted'}>{name === current ? 'In use now' : look.text}</Txt>
-            </View>
-            {on && <Ionicons name="checkmark-circle" size={24} color={theme.primary} />}
-          </Press>
-        );
-      })}
-      <Button title="Use for everyone" icon="color-palette-outline" onPress={apply} loading={saving} disabled={picked === current} style={{ marginTop: 6 }} />
-      <Button title="Cancel" kind="plain" onPress={onClose} />
+      {Object.entries(LOOKS).map(([name, look]) => (
+        <LookRow
+          key={name} name={name} title={look.name} text={name === current ? 'In use now' : look.text}
+          on={name === picked} onPress={() => setPicked(name)}
+        />
+      ))}
+    </Sheet>
+  );
+}
+
+// Changes at once, so the HOD sees each look on the real page behind the list.
+export function OwnLookSheet({ open, onClose }) {
+  const college = useLook();
+  const own = useOwnLook();
+  return (
+    <Sheet
+      open={open}
+      title="Your look"
+      text="Changes only the HOD pages on this phone."
+      onClose={onClose}
+      footer={<Button title="Done" onPress={onClose} />}
+    >
+      <LookRow
+        name={college} title="Same as the college" text={`Now ${LOOKS[college].name}`} onlyHod
+        on={!own} onPress={() => chooseOwnLook('')}
+      />
+      {Object.entries(LOOKS).map(([name, look]) => (
+        <LookRow
+          key={name} name={name} title={look.name} text={look.text} onlyHod
+          on={name === own} onPress={() => chooseOwnLook(name)}
+        />
+      ))}
     </Sheet>
   );
 }

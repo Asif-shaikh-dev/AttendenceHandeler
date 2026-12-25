@@ -3,7 +3,10 @@
 // Kept in memory like the departments, and read again every minute in case another server changed it.
 const Setting = require("../models/Setting");
 
-const LOOKS = ["classic", "crisp", "fresh", "warm", "soft", "night"]; // the same names as in frontend/theme/themes.js
+// The same names as in frontend/theme/themes.js.
+const LOOKS = [
+  "classic", "crisp", "fresh", "warm", "soft", "night", "nord", "forest", "retro", "dracula", "tokyo", "wave",
+];
 const FRESH_MS = 60 * 1000;
 let look = LOOKS[0];
 let loadedAt = 0;

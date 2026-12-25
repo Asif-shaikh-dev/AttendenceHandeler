@@ -8,7 +8,8 @@ import { useTheme } from '../theme';
 import useLoad from '../hooks/useLoad';
 import LectureChart from '../components/LectureChart';
 import LogoutButton from '../components/LogoutButton';
-import { Choices, Empty, LoadError, Loading, Meter, Press, Screen, Section, Tabs, Txt } from '../components/ui';
+import { OwnLookSheet } from '../components/LookSheet';
+import { Choices, Empty, IconButton, LoadError, Loading, Meter, Press, Screen, Section, Tabs, Txt } from '../components/ui';
 
 const PERIODS = [{ value: 7, label: '7 days' }, { value: 30, label: '30 days' }, { value: 90, label: '3 months' }];
 
@@ -26,6 +27,7 @@ export default function HodOverview() {
   const theme = useTheme();
   const user = getSession()?.user || {};
   const [days, setDays] = useState(30);
+  const [choosingLook, setChoosingLook] = useState(false);
   const [shownClass, setShownClass] = useState('all');
   const [pickedSubject, setPickedSubject] = useState(null);
 
@@ -51,8 +53,10 @@ export default function HodOverview() {
           <Txt kind="title">{DEPARTMENTS[user.department]?.name || user.department}</Txt>
           <Txt color="muted">{user.name}, HOD</Txt>
         </View>
+        <IconButton icon="color-palette-outline" label="Change your look" onPress={() => setChoosingLook(true)} />
         <LogoutButton />
       </View>
+      <OwnLookSheet open={choosingLook} onClose={() => setChoosingLook(false)} />
 
       <Tabs options={PERIODS} value={days} onChange={setDays} />
 

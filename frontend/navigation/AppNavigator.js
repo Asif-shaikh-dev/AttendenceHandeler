@@ -4,7 +4,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { FONT, forAdmin, forStudent, forTeacher, useTheme } from '../theme';
+import { FONT, forAdmin, forHod, forStudent, forTeacher, useTheme } from '../theme';
 import AuthScreen from '../screens/AuthScreen';
 import StudentHome from '../screens/StudentHome';
 import StudentCalendar from '../screens/StudentCalendar';
@@ -101,8 +101,8 @@ const teacher = {
 };
 const admin = {
   SuperAdminHome: forAdmin(SuperAdminTabs),
-  Hod: forAdmin(HodTabs),
-  HodTeacher: forAdmin(HodTeacher),
+  Hod: forHod(HodTabs),
+  HodTeacher: forHod(HodTeacher),
 };
 
 export default function AppNavigator() {

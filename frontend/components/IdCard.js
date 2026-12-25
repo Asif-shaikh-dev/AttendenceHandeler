@@ -126,7 +126,6 @@ function Back({ report }) {
           </View>
         )}
         <Fact label="LAST ABSENT" color="onHero" value={report?.lastAbsent ? shortDay(report.lastAbsent.date) : report ? 'Never' : '--'} />
-        <Txt kind="small" color="onHeroMuted" style={{ fontSize: 12, lineHeight: 16 }}>If found, return to the college office.</Txt>
       </View>
     </View>
   );

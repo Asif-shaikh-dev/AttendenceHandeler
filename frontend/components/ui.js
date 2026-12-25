@@ -91,7 +91,7 @@ export function Screen({ children, footer, refreshControl, inTabs }) {
         {footer && (
           <View
             style={{
-              paddingHorizontal: 20, paddingTop: 12, paddingBottom: bottom + 14, gap: 10,
+              paddingHorizontal: 20, paddingTop: inTabs ? 8 : 12, paddingBottom: inTabs ? 8 : bottom + 14, gap: 10,
               backgroundColor: theme.surface, borderTopWidth: 1, borderTopColor: theme.border,
             }}
           >
@@ -380,7 +380,8 @@ export function Loading({ rows = 3, height = 64 }) {
 }
 
 // A question that slides up from the bottom. The answers are its children.
-export function Sheet({ open, title, text, onClose, children }) {
+// `footer` stays in view while a long list scrolls.
+export function Sheet({ open, title, text, onClose, footer, children }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const [mounted, setMounted] = useState(open);
@@ -411,14 +412,24 @@ export function Sheet({ open, title, text, onClose, children }) {
             }}
           >
             <ScrollView
-              style={{ flexGrow: 0 }}
-              contentContainerStyle={{ padding: 24, paddingBottom: insets.bottom + 20, gap: 10 }}
+              style={{ flexGrow: 0, flexShrink: 1 }}
+              contentContainerStyle={{ padding: 24, paddingBottom: footer ? 14 : insets.bottom + 20, gap: 10 }}
               keyboardShouldPersistTaps="handled"
             >
               <Txt kind="title">{title}</Txt>
               {text ? <Txt color="muted" style={{ marginBottom: 10 }}>{text}</Txt> : null}
               {children}
             </ScrollView>
+            {footer && (
+              <View
+                style={{
+                  paddingHorizontal: 24, paddingTop: 12, paddingBottom: insets.bottom + 12, gap: 4,
+                  borderTopWidth: 1, borderTopColor: theme.border,
+                }}
+              >
+                {footer}
+              </View>
+            )}
           </Animated.View>
         </KeyboardAvoidingView>
       )}
