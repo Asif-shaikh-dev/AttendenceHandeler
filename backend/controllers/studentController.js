@@ -9,7 +9,7 @@ const { studentStats, studentCalendar, attendanceReport, personOf } = require(".
 const { admissionSubjects, takesSubject } = require("../services/classList");
 const { parseClassKey } = require("../utils/classes");
 const { signToken } = require("../middleware/auth");
-const { parseLocation, distanceMeters, MAX_DISTANCE_METERS } = require("../utils/location");
+const { parseLocation, distanceMeters, allowedDistance } = require("../utils/location");
 const { isValidCode } = require("../utils/qr");
 const HttpError = require("../utils/httpError");
 const v = require("../utils/validate");
@@ -152,8 +152,9 @@ const checkAttendanceRules = async (req) => {
     throw new HttpError(410, "Attendance is closed for this session");
   }
   const distance = Math.round(distanceMeters(location, session.teacherLocation));
-  if (distance > MAX_DISTANCE_METERS) {
-    throw new HttpError(403, `You are ${distance}m away. Move within ${MAX_DISTANCE_METERS}m of the teacher`);
+  const allowed = allowedDistance(session.teacherLocation, location);
+  if (distance > allowed) {
+    throw new HttpError(403, `You are ${distance}m away. Move within ${allowed}m of the teacher`);
   }
   if (await AttendLog.exists({ studentId: String(student._id), sessionId })) {
     throw new HttpError(409, "Attendance already marked for this session");

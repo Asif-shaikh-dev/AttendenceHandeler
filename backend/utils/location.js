@@ -1,7 +1,11 @@
 const HttpError = require("./httpError");
 
-const MAX_DISTANCE_METERS = 200;
-const MAX_ACCURACY_METERS = 200;
+// Phones are often wrong by some way indoors, so a poor reading is not refused. How far off each
+// phone says it may be is added to the allowed distance, up to a limit. The student's limit is
+// low, because a student could claim a poor reading on purpose.
+const BASE_DISTANCE_METERS = 300;
+const MAX_TEACHER_ERROR_METERS = 2000; // Android's "approximate" location is this far off
+const MAX_STUDENT_ERROR_METERS = 300;
 
 const parseLocation = (raw) => {
   const { latitude, longitude, accuracy, mocked } = raw || {};
@@ -12,9 +16,6 @@ const parseLocation = (raw) => {
     throw new HttpError(400, "Location is required");
   }
   if (mocked === true) throw new HttpError(403, "Turn off fake GPS and try again");
-  if (accuracy > MAX_ACCURACY_METERS) {
-    throw new HttpError(400, "Location is not accurate enough. Move near a window and try again");
-  }
   return { latitude, longitude, accuracy };
 };
 
@@ -27,4 +28,9 @@ const distanceMeters = (a, b) => {
   return 2 * 6371e3 * Math.asin(Math.min(1, Math.sqrt(h)));
 };
 
-module.exports = { parseLocation, distanceMeters, MAX_DISTANCE_METERS };
+const allowedDistance = (teacher, student) => Math.round(
+  BASE_DISTANCE_METERS
+  + Math.min(teacher.accuracy || 0, MAX_TEACHER_ERROR_METERS)
+  + Math.min(student.accuracy || 0, MAX_STUDENT_ERROR_METERS));
+
+module.exports = { parseLocation, distanceMeters, allowedDistance };

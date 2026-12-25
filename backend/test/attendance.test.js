@@ -112,6 +112,19 @@ test("a failed or unavailable face check writes nothing", async () => {
   assert.equal(await Log.countDocuments(), 0);
 });
 
+test("a poor location reading is accepted, and widens the allowed distance only up to a limit", async () => {
+  const at = (metres, accuracy) => ({ location: { ...HERE, latitude: HERE.latitude + metres / 111195, accuracy } });
+  let s = await start();
+  assert.equal((await mark(s.sessionId, at(450, 10))).status, 403); // 300 + 10 + 10 allowed
+  assert.equal((await mark(s.sessionId, at(900, 50000))).status, 403); // a claimed error counts for 300 at most
+  assert.equal((await mark(s.sessionId, at(450, 200))).status, 200);
+  await stop(s.sessionId);
+
+  s = await start({ newLecture: true, location: { ...HERE, accuracy: 1500 } }); // the teacher is never refused
+  assert.equal((await mark(s.sessionId, at(3000, 10))).status, 403);
+  assert.equal((await mark(s.sessionId, at(1500, 10))).status, 200);
+});
+
 test("fake sessions, distance, missing location and closed sessions are refused", async () => {
   const s = await start();
   assert.equal((await mark("made-up")).status, 400);

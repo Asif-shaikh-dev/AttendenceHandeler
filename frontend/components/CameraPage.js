@@ -19,16 +19,17 @@ export const NeedPermission = ({ icon, title, text, button, onPress, onBack }) =
   </Screen>
 );
 
-export function Shutter({ onPress, disabled, busy }) {
+// `busy`: the photo is being checked. `loading`: something is still needed before a photo can be taken.
+export function Shutter({ onPress, disabled, busy, loading }) {
   const theme = useTheme();
   return (
     <Press
-      accessibilityLabel="Take photo"
+      accessibilityLabel={loading ? 'Finding your location' : 'Take photo'}
       onPress={onPress}
-      disabled={disabled || busy}
+      disabled={disabled || busy || loading}
       style={{
         width: 76, height: 76, borderRadius: 38, borderWidth: 4, borderColor: '#FFFFFF', alignSelf: 'center',
-        alignItems: 'center', justifyContent: 'center', opacity: disabled && !busy ? 0.4 : 1,
+        alignItems: 'center', justifyContent: 'center', opacity: disabled && !busy && !loading ? 0.4 : 1,
       }}
     >
       <View
@@ -37,14 +38,14 @@ export function Shutter({ onPress, disabled, busy }) {
           alignItems: 'center', justifyContent: 'center',
         }}
       >
-        {busy && <ActivityIndicator color={theme.onPrimary} />}
+        {(busy || loading) && <ActivityIndicator color={busy ? theme.onPrimary : '#111113'} />}
       </View>
     </Press>
   );
 }
 
-// `camera` comes from useCameraControls. `photo` replaces the live picture once it is taken.
-export default function CameraPage({ title, subtitle, camera, photo, onQr, onBack, hint, children }) {
+// `action` is shown at the top right. `camera` comes from useCameraControls. `photo` replaces the live picture once it is taken.
+export default function CameraPage({ title, subtitle, camera, photo, onQr, onBack, hint, action, children }) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
   const [permission, requestPermission] = useCameraPermissions();
@@ -73,6 +74,7 @@ export default function CameraPage({ title, subtitle, camera, photo, onQr, onBac
           <Txt kind="heading" color="#FFFFFF" numberOfLines={1}>{title}</Txt>
           {subtitle ? <Txt kind="small" color="#D9D9E0" numberOfLines={1}>{subtitle}</Txt> : null}
         </View>
+        {action}
       </View>
 
       <View style={{ flex: 1, marginHorizontal: 12, borderRadius: theme.radius.large, overflow: 'hidden', backgroundColor: '#272A2D' }}>

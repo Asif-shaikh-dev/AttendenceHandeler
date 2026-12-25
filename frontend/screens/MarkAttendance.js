@@ -1,16 +1,36 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { View } from 'react-native';
+import { ActivityIndicator, View } from 'react-native';
 import Toast from 'react-native-toast-message';
 import { useNavigation, useRoute } from '@react-navigation/native';
+import { Ionicons } from '@expo/vector-icons';
 import api, { errorMessage } from '../config/api';
 import useCameraControls from '../hooks/useCameraControls';
 import useStudentRegistration from '../hooks/useStudentRegistration';
 import { captureFacePhoto } from '../utils/imageUtils';
 import { getLocation } from '../utils/location';
 import CameraPage, { NeedPermission, Shutter } from '../components/CameraPage';
-import { Button, Sheet, Tabs, Txt } from '../components/ui';
+import { Button, Press, Sheet, Tabs, Txt } from '../components/ui';
 
 const LOCATION_MAX_AGE = 2 * 60 * 1000;
+
+function RefreshLocation({ loading, disabled, onPress }) {
+  return (
+    <Press
+      accessibilityLabel="Refresh location"
+      onPress={onPress}
+      disabled={loading || disabled}
+      style={{
+        flexDirection: 'row', alignItems: 'center', gap: 6, height: 44, paddingHorizontal: 14, borderRadius: 22,
+        backgroundColor: '#FFFFFF2E',
+      }}
+    >
+      <View style={{ width: 18, alignItems: 'center' }}>
+        {loading ? <ActivityIndicator size="small" color="#FFFFFF" /> : <Ionicons name="refresh" size={18} color="#FFFFFF" />}
+      </View>
+      <Txt kind="small" color="#FFFFFF">Location</Txt>
+    </Press>
+  );
+}
 
 // Both QR and face attendance are one request. The server checks everything:
 // the class, the time limit, the distance, the QR code and the face.
@@ -43,6 +63,15 @@ export default function MarkAttendance() {
   useEffect(() => {
     loadLocation().catch((error) => Toast.show({ type: 'error', text1: error.message }));
   }, [loadLocation]);
+
+  const refreshLocation = async () => {
+    try {
+      const { accuracy } = await loadLocation();
+      Toast.show({ type: 'success', text1: 'Location updated', text2: `Accurate to about ${Math.round(accuracy)} m` });
+    } catch (error) {
+      Toast.show({ type: 'error', text1: error.message });
+    }
+  };
 
   const locationToSend = async () => {
     const recent = location && Date.now() - location.takenAt < LOCATION_MAX_AGE;
@@ -141,6 +170,7 @@ export default function MarkAttendance() {
       onQr={onQr}
       onBack={() => navigation.goBack()}
       hint={hint}
+      action={<RefreshLocation loading={locationState === 'loading'} disabled={busy} onPress={refreshLocation} />}
     >
       <Tabs
         dark
@@ -159,7 +189,8 @@ export default function MarkAttendance() {
           <Shutter
             onPress={takeFacePhoto}
             busy={busy}
-            disabled={!camera.cameraReady || locationState !== 'ready' || faceStatus === 'checking'}
+            loading={locationState === 'loading'}
+            disabled={!camera.cameraReady || faceStatus === 'checking'}
           />
         )}
       </View>

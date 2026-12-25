@@ -1,4 +1,5 @@
 import React from 'react';
+import { Pressable } from 'react-native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
@@ -33,6 +34,9 @@ const tab = (icon) => ({
   tabBarIcon: ({ color, focused }) => <Ionicons name={focused ? icon : `${icon}-outline`} size={23} color={color} />,
 });
 
+// The library's own button shows a dark circle on Android while it is pressed. This one does not.
+const TabButton = ({ android_ripple, hoverEffect, pressOpacity, href, ...props }) => <Pressable {...props} />;
+
 // A set of pages with the bar at the bottom: { Name: [component, icon] }
 const makeTabs = (pages) => function Pages() {
   const theme = useTheme();
@@ -43,6 +47,7 @@ const makeTabs = (pages) => function Pages() {
         headerShown: false,
         animation: 'shift',
         sceneStyle: { backgroundColor: theme.bg },
+        tabBarButton: (props) => <TabButton {...props} />,
         tabBarActiveTintColor: theme.primary,
         tabBarInactiveTintColor: theme.muted,
         tabBarLabelStyle: { fontFamily: FONT.semibold, fontSize: 12, lineHeight: 16 },
