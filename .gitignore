@@ -14,3 +14,4 @@ frontend/.expo/
 # personal data
 *.xlsx
 face-recognition-backend/*.jpg
+backend/*.jpg

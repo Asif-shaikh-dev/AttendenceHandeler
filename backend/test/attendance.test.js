@@ -664,6 +664,37 @@ test("the super admin sees the attendance of each department", async () => {
   assert.deepEqual(departments.find((d) => d.department === "BCOM"), { department: "BCOM", percentage: null, lectures: 0, students: 0, below: 0, classes: [] });
 });
 
+test("the super admin runs a load test on the face servers", async () => {
+  const { boss, hod } = await makeHod();
+  const start = (body, token = boss) => api("POST", "/admin/load-test", token, body);
+  const finished = async () => {
+    for (let i = 0; i < 100; i++) {
+      const { test } = (await api("GET", "/admin/load-test", boss)).body;
+      if (!test.running) return test;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    throw new Error("the load test did not finish");
+  };
+  assert.equal((await start({ students: 5, atOnce: 2 }, hod)).status, 403);
+  assert.equal((await api("GET", "/admin/load-test", teacher)).status, 403);
+  for (const body of [{}, { students: 501, atOnce: 1 }, { students: 5, atOnce: 6 }, { students: "5", atOnce: 1 }, { students: 200, atOnce: 101 }]) {
+    assert.equal((await start(body)).status, 400);
+  }
+  assert.equal(faceCalls.length, 0);
+
+  assert.equal((await start({ students: 40, atOnce: 4 })).status, 202);
+  assert.equal((await start({ students: 5, atOnce: 1 })).status, 409); // one at a time
+  const { result, error } = await finished();
+  assert.deepEqual([error, result.done, result.successful, result.servers.map((s) => s.requests)], ["", 40, 40, [40]]);
+  assert.ok(faceCalls.length === 41 && faceCalls.every((c) => c.url === "/api/face/check-liveness")); // one to check first
+  assert.equal(await Log.countDocuments(), 0);
+
+  face = { status: 403, body: { message: "Forbidden" } };
+  await start({ students: 5, atOnce: 1 });
+  const failed = await finished();
+  assert.deepEqual([failed.result, failed.error], [null, "The face servers did not accept the test: 403 Forbidden"]);
+});
+
 test("the super admin changes the look of the app for everyone", async () => {
   const { boss, hod } = await makeHod();
   const shown = async () => (await fetch(`${url}/api/departments`)).headers.get("x-app-look"); // no login needed

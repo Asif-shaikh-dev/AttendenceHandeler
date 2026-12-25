@@ -110,6 +110,7 @@ export default function SuperAdminHome() {
 
   return (
     <Screen
+      inTabs
       footer={(
         <View style={{ flexDirection: 'row', gap: 10 }}>
           <Button title="Department" icon="add" kind="soft" onPress={() => setDepartmentForm(EMPTY_DEPARTMENT)} style={{ flex: 1 }} />

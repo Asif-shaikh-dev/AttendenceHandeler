@@ -131,7 +131,7 @@ export default function StudentHome() {
       )}
 
       <IdCard student={student} report={stats.data} />
-      <Txt kind="small" color="muted" center style={{ marginBottom: 18 }}>Tap the card to turn it over. Drag it to bounce.</Txt>
+      <Txt kind="small" color="muted" center style={{ marginBottom: 18 }}>Tap the card to turn it over. Drag it to swing it.</Txt>
 
       {open.loading && !open.data ? (
         <Loading rows={1} height={90} />

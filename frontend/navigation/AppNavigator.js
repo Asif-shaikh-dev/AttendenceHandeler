@@ -22,6 +22,7 @@ import ClassAttendance from '../screens/ClassAttendance';
 import ClassHistory from '../screens/ClassHistory';
 import ClassStudents from '../screens/ClassStudents';
 import SuperAdminHome from '../screens/SuperAdminHome';
+import LoadTest from '../screens/LoadTest';
 import HodOverview from '../screens/HodOverview';
 import HodTeachers from '../screens/HodTeachers';
 import HodTeacher from '../screens/HodTeacher';
@@ -77,6 +78,10 @@ const HodTabs = makeTabs({
   Teachers: [HodTeachers, 'people'],
   'Class teachers': [HodClassTeachers, 'ribbon'],
 });
+const SuperAdminTabs = makeTabs({
+  Departments: [SuperAdminHome, 'business'],
+  'Load test': [LoadTest, 'speedometer'],
+});
 
 // Made once, outside the component: a new wrapper on every render would reset the screen.
 const student = {
@@ -95,7 +100,7 @@ const teacher = {
   ClassStudents: forTeacher(ClassStudents),
 };
 const admin = {
-  SuperAdminHome: forAdmin(SuperAdminHome),
+  SuperAdminHome: forAdmin(SuperAdminTabs),
   Hod: forAdmin(HodTabs),
   HodTeacher: forAdmin(HodTeacher),
 };

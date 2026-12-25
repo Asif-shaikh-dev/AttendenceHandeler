@@ -7,6 +7,7 @@ const Department = require("../models/Department");
 const AttendStudent = require("../models/AttendStudent");
 const Template = require("../models/TeacherStudentTemplate");
 const { refreshDepartments } = require("../services/departments");
+const { currentLoadTest, startLoadTest } = require("../services/loadTest");
 const { LOOKS, saveLook } = require("../services/look");
 const { departmentAttendance, lectureCounts } = require("../services/attendance");
 const { signToken } = require("../middleware/auth");
@@ -70,6 +71,22 @@ exports.attendance = async (req, res) => {
     ? { date: { $gte: dayOf(new Date(Date.now() - days * 24 * 60 * 60 * 1000)) } }
     : { academicYear: academicYearOf() };
   res.json({ departments: await departmentAttendance(allDepartments().map((d) => d.code), when) });
+};
+
+// Load test of the face servers. It runs in the background; the page asks for its progress.
+exports.startLoadTest = async (req, res) => {
+  await currentAdmin(req);
+  const { students, atOnce } = req.body;
+  if (!Number.isInteger(students) || students < 1 || students > 500) throw new HttpError(400, "Students must be 1 to 500");
+  if (!Number.isInteger(atOnce) || atOnce < 1 || atOnce > Math.min(100, students)) {
+    throw new HttpError(400, "At the same time must be 1 to 100, and not more than the students");
+  }
+  res.status(202).json({ message: "Load test started", test: startLoadTest({ students, atOnce }) });
+};
+
+exports.loadTest = async (req, res) => {
+  await currentAdmin(req);
+  res.json({ test: currentLoadTest() });
 };
 
 exports.addHod = async (req, res) => {
