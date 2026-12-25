@@ -11,7 +11,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
-import { FONT, RADIUS, useTheme } from '../theme';
+import { FONT, useTheme } from '../theme';
 
 // ---- Text ----
 
@@ -138,6 +138,16 @@ export const Section = ({ title, action, children }) => (
   </View>
 );
 
+// A box around rows that belong together.
+export function Card({ style, children }) {
+  const theme = useTheme();
+  return (
+    <View style={[{ ...theme.card, borderRadius: theme.radius.medium, paddingHorizontal: 16, paddingVertical: 4 }, style]}>
+      {children}
+    </View>
+  );
+}
+
 // ---- Controls ----
 
 export function Button({ title, icon, onPress, kind = 'primary', loading, disabled, style }) {
@@ -154,7 +164,7 @@ export function Button({ title, icon, onPress, kind = 'primary', loading, disabl
       disabled={Boolean(disabled || loading)}
       accessibilityState={{ disabled: Boolean(disabled || loading), busy: Boolean(loading) }}
       style={[{
-        minHeight: 52, borderRadius: RADIUS.medium, paddingHorizontal: 18, paddingVertical: 12, gap: 8,
+        minHeight: 52, borderRadius: theme.radius.medium, paddingHorizontal: 18, paddingVertical: 12, gap: 8,
         flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
         backgroundColor: background, opacity: disabled && !loading ? 0.45 : 1,
       }, style]}
@@ -180,7 +190,7 @@ export function Field({ label, password, ...rest }) {
       <Txt kind="small" color="muted" style={{ marginBottom: 6 }}>{label}</Txt>
       <View
         style={{
-          flexDirection: 'row', alignItems: 'center', minHeight: 52, borderRadius: RADIUS.small,
+          flexDirection: 'row', alignItems: 'center', minHeight: 52, borderRadius: theme.radius.small,
           backgroundColor: theme.surface, borderWidth: 1.5, borderColor: focused ? theme.primary : theme.border,
         }}
       >
@@ -228,7 +238,7 @@ export function Choices({ label, options, value, onChange }) {
               onPress={() => onChange(o.value)}
               accessibilityState={{ selected: on }}
               style={{
-                minHeight: 46, minWidth: 54, paddingHorizontal: 16, borderRadius: RADIUS.small, borderWidth: 1.5,
+                minHeight: 46, minWidth: 54, paddingHorizontal: 16, borderRadius: theme.radius.small, borderWidth: 1.5,
                 alignItems: 'center', justifyContent: 'center',
                 backgroundColor: on ? theme.primary : theme.surface, borderColor: on ? theme.primary : theme.border,
               }}
@@ -255,11 +265,11 @@ export function Tabs({ options, value, onChange, dark }) {
     <View
       accessibilityRole="tablist"
       onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
-      style={{ flexDirection: 'row', padding: 4, borderRadius: RADIUS.medium, backgroundColor: dark ? '#FFFFFF2E' : theme.sunken }}
+      style={{ flexDirection: 'row', padding: 4, borderRadius: theme.radius.medium, backgroundColor: dark ? '#FFFFFF2E' : theme.sunken }}
     >
       <Animated.View
         style={[{
-          position: 'absolute', top: 4, bottom: 4, left: 4, width: each, borderRadius: 12,
+          position: 'absolute', top: 4, bottom: 4, left: 4, width: each, borderRadius: Math.max(theme.radius.medium - 4, 3),
           backgroundColor: dark ? '#FFFFFF' : theme.surface,
         }, thumb]}
       />
@@ -332,7 +342,7 @@ export function Empty({ icon, title, text, children }) {
     <Enter
       style={{
         alignItems: 'center', paddingVertical: 28, paddingHorizontal: 20, gap: 6,
-        borderRadius: RADIUS.medium, borderWidth: 1.5, borderStyle: 'dashed', borderColor: theme.border,
+        borderRadius: theme.radius.medium, borderWidth: 1.5, borderStyle: 'dashed', borderColor: theme.border,
       }}
     >
       <Ionicons name={icon} size={30} color={theme.muted} style={{ marginBottom: 4 }} />
@@ -363,7 +373,7 @@ export function Loading({ rows = 3, height = 64 }) {
   return (
     <Animated.View accessible accessibilityLabel="Loading" style={[{ gap: 10 }, pulse]}>
       {Array.from({ length: rows }, (_, i) => (
-        <View key={i} style={{ height, borderRadius: RADIUS.medium, backgroundColor: theme.sunken }} />
+        <View key={i} style={{ height, borderRadius: theme.radius.medium, backgroundColor: theme.sunken }} />
       ))}
     </Animated.View>
   );
@@ -396,7 +406,7 @@ export function Sheet({ open, title, text, onClose, children }) {
             entering={SlideInDown.duration(260)}
             exiting={SlideOutDown.duration(180)}
             style={{
-              backgroundColor: theme.surface, borderTopLeftRadius: RADIUS.large, borderTopRightRadius: RADIUS.large,
+              backgroundColor: theme.surface, borderTopLeftRadius: theme.radius.large, borderTopRightRadius: theme.radius.large,
               maxHeight: '88%',
             }}
           >

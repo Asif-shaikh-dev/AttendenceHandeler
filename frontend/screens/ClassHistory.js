@@ -11,7 +11,7 @@ import { useTheme } from '../theme';
 import useLoad from '../hooks/useLoad';
 import ClassStamp from '../components/ClassStamp';
 import LectureChart from '../components/LectureChart';
-import { Button, Choices, Empty, IconButton, LinkButton, LoadError, Loading, Meter, Pill, Press, Screen, Sheet, Tabs, TopBar, Txt } from '../components/ui';
+import { Button, Card, Choices, Empty, IconButton, LinkButton, LoadError, Loading, Meter, Pill, Press, Screen, Sheet, Tabs, TopBar, Txt } from '../components/ui';
 
 const PERIODS = [{ value: 30, label: '30 days' }, { value: 90, label: '3 months' }, { value: 365, label: '1 year' }];
 
@@ -72,7 +72,7 @@ export default function ClassHistory() {
         ) : view === 'lectures' ? (
           <View style={{ opacity: loading ? 0.6 : 1 }}>
             <View style={{ marginBottom: 14 }}><LectureChart lectures={chart} /></View>
-            {data.history.map((l, i) => (
+            {data.history.length > 0 && <Card>{data.history.map((l, i) => (
               <Press
                 key={l.sessionId}
                 onPress={() => navigation.push('ClassAttendance', { lectureClass, session: { sessionId: l.sessionId } })}
@@ -88,7 +88,7 @@ export default function ClassHistory() {
                 {!l.finalized && <Pill text="Not finalized" tone="partial" />}
                 <Ionicons name="chevron-forward" size={18} color={theme.muted} />
               </Press>
-            ))}
+            ))}</Card>}
           </View>
         ) : (
           <View style={{ opacity: loading ? 0.6 : 1 }}>
@@ -99,7 +99,7 @@ export default function ClassHistory() {
             {!students.length && (
               <Empty icon="people-outline" title={onlyLow ? 'Nobody is below 75%' : 'No students on this class list'} />
             )}
-            {students.map((s, i) => (
+            {students.length > 0 && <Card>{students.map((s, i) => (
               <View
                 key={s.rollNo}
                 style={{
@@ -117,7 +117,7 @@ export default function ClassHistory() {
                   <Txt kind="small" color="muted">{s.attendedClasses} of {plural(s.totalClasses, 'lecture')}</Txt>
                 </View>
               </View>
-            ))}
+            ))}</Card>}
           </View>
         )}
       </View>

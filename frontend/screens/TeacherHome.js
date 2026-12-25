@@ -6,11 +6,11 @@ import api from '../config/api';
 import { getSession } from '../utils/session';
 import { levelOf, sameClass, yearLabel } from '../utils/classes';
 import { clock, plural } from '../utils/format';
-import { RADIUS, useTheme } from '../theme';
+import { useTheme } from '../theme';
 import useLoad from '../hooks/useLoad';
 import ClassStamp from '../components/ClassStamp';
 import LogoutButton from '../components/LogoutButton';
-import { Button, Empty, Enter, LoadError, Loading, Pill, Press, Screen, Section, Txt } from '../components/ui';
+import { Button, Card, Empty, Enter, LoadError, Loading, Pill, Press, Screen, Section, Txt } from '../components/ui';
 
 const load = async () => {
   const [classes, today] = await Promise.all([api.get('/teachers/classes'), api.get('/teachers/sessions/today')]);
@@ -34,7 +34,7 @@ function Tile({ selected, faded, onPress, label, children, style }) {
       accessibilityLabel={label}
       accessibilityState={{ selected }}
       style={[{
-        minHeight: 64, borderRadius: RADIUS.medium, borderWidth: 1.5, paddingHorizontal: 16, paddingVertical: 12,
+        minHeight: 64, borderRadius: theme.radius.medium, borderWidth: 1.5, paddingHorizontal: 16, paddingVertical: 12,
         justifyContent: 'center',
         backgroundColor: selected ? theme.primary : faded ? 'transparent' : theme.surface,
         borderColor: selected ? theme.primary : theme.border,
@@ -165,7 +165,7 @@ export default function TeacherHome() {
         <>
           {data.today.length > 0 && (
             <Section title="Today">
-              {data.today.map((s, i) => (
+              <Card>{data.today.map((s, i) => (
                 <Press
                   key={s.sessionId}
                   onPress={() => navigation.navigate('ClassAttendance', { lectureClass: s, session: s })}
@@ -181,7 +181,7 @@ export default function TeacherHome() {
                   <Pill {...STATE[s.state]} />
                   <Ionicons name="chevron-forward" size={18} color={theme.muted} />
                 </Press>
-              ))}
+              ))}</Card>
             </Section>
           )}
 
@@ -210,7 +210,7 @@ export default function TeacherHome() {
 
           {data.classTeacherOf.length > 0 && (
             <Section title="You are class teacher of">
-              {data.classTeacherOf.map((c, i) => (
+              <Card>{data.classTeacherOf.map((c, i) => (
                 <Press
                   key={`${groupOf(c)}|${c.division}`}
                   onPress={() => navigation.navigate('ClassStudents', { studentClass: c })}
@@ -226,7 +226,7 @@ export default function TeacherHome() {
                   </View>
                   <Ionicons name="chevron-forward" size={18} color={theme.muted} />
                 </Press>
-              ))}
+              ))}</Card>
             </Section>
           )}
         </>

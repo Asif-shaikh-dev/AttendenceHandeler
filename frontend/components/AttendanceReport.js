@@ -4,7 +4,7 @@ import { View } from 'react-native';
 import Animated, { useAnimatedStyle, useSharedValue, withDelay, withTiming } from 'react-native-reanimated';
 import { Ionicons } from '@expo/vector-icons';
 import { clock, monthTitle, plural, shortDay } from '../utils/format';
-import { RADIUS, useTheme } from '../theme';
+import { useTheme } from '../theme';
 import { Choices, Empty, Enter, Meter, Pill, Press, Txt } from './ui';
 
 // Four numbers that say the most.
@@ -26,7 +26,7 @@ export function ReportTiles({ report }) {
     <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
       {tiles.map((t, i) => (
         <Enter key={t.icon} order={i} style={{ width: '48%', flexGrow: 1 }}>
-          <View style={{ backgroundColor: soft[t.tone], borderRadius: RADIUS.medium, padding: 14, minHeight: 104 }}>
+          <View style={{ backgroundColor: soft[t.tone], borderRadius: theme.radius.medium, padding: 14, minHeight: 104 }}>
             <Ionicons name={t.icon} size={22} color={strong[t.tone]} />
             <Txt kind="heading" style={{ marginTop: 6 }} numberOfLines={1}>{t.value}</Txt>
             <Txt kind="small" color="muted" numberOfLines={2}>{t.label}</Txt>
@@ -129,7 +129,7 @@ export function SubjectList({ subjects, picked, onPick, mine = [] }) {
         onPress={() => onPick?.(on ? 'all' : s.subject)}
         accessibilityState={{ selected: on }}
         style={{
-          paddingVertical: 12, paddingHorizontal: 12, marginHorizontal: -12, borderRadius: RADIUS.medium,
+          paddingVertical: 12, paddingHorizontal: 12, marginHorizontal: -12, borderRadius: theme.radius.medium,
           backgroundColor: on ? theme.primarySoft : 'transparent',
         }}
       >
@@ -185,7 +185,7 @@ export function AbsenceList({ report, subject = 'all', onSubject }) {
                 borderTopWidth: i ? 1 : 0, borderTopColor: theme.border,
               }}
             >
-              <View style={{ width: 46, alignItems: 'center', paddingVertical: 4, borderRadius: RADIUS.small, backgroundColor: theme.absentSoft }}>
+              <View style={{ width: 46, alignItems: 'center', paddingVertical: 4, borderRadius: theme.radius.small, backgroundColor: theme.absentSoft }}>
                 <Txt kind="strong" color="absent">{Number(a.date.slice(8))}</Txt>
                 <Txt kind="small" color="absent" style={{ fontSize: 11 }}>{shortDay(a.date).slice(0, 3)}</Txt>
               </View>

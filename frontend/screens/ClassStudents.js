@@ -8,7 +8,7 @@ import { plural } from '../utils/format';
 import { useTheme } from '../theme';
 import useLoad from '../hooks/useLoad';
 import useSave from '../hooks/useSave';
-import { Button, Choices, Empty, Field, LoadError, Loading, Pill, Press, Screen, Sheet, TopBar, Txt } from '../components/ui';
+import { Button, Card, Choices, Empty, Field, LoadError, Loading, Pill, Press, Screen, Sheet, TopBar, Txt } from '../components/ui';
 
 const asOptions = (values) => values.map((value) => ({ value, label: value }));
 const same = (a, b) => a.trim().toLowerCase() === b.trim().toLowerCase();
@@ -77,7 +77,7 @@ export default function ClassStudents() {
         <>
           <Field label="Find by name or roll number" value={search} onChangeText={setSearch} />
           {!students.length && <Empty icon="people-outline" title={search ? 'Nobody found' : 'No students yet'} />}
-          {students.map((s, i) => (
+          {students.length > 0 && <Card>{students.map((s, i) => (
             <Press
               key={s.rollNo}
               onPress={() => open(s)}
@@ -94,7 +94,7 @@ export default function ClassStudents() {
               {!s.onList ? <Pill text="Not on list" tone="absent" />
                 : s.accountName && !same(s.accountName, s.name) && <Pill text="Other name" icon="alert-circle-outline" tone="partial" />}
             </Press>
-          ))}
+          ))}</Card>}
         </>
       )}
 

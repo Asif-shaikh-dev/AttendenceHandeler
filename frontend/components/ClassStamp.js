@@ -3,7 +3,7 @@
 import React from 'react';
 import { View } from 'react-native';
 import { yearLabel } from '../utils/classes';
-import { RADIUS, useTheme } from '../theme';
+import { useTheme } from '../theme';
 import { Txt } from './ui';
 
 export default function ClassStamp({ lectureClass }) {
@@ -12,11 +12,11 @@ export default function ClassStamp({ lectureClass }) {
     <View
       accessible
       accessibilityLabel={`${lectureClass.subject}, ${yearLabel(lectureClass)}, Division ${lectureClass.division}`}
-      style={{ flexDirection: 'row', alignItems: 'center', gap: 16, backgroundColor: theme.hero, borderRadius: RADIUS.large, padding: 16 }}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 16, backgroundColor: theme.hero, borderRadius: theme.radius.large, padding: 16 }}
     >
       <View
         style={{
-          width: 76, height: 84, borderRadius: RADIUS.medium, backgroundColor: theme.heroFill,
+          width: 76, height: 84, borderRadius: theme.radius.medium, backgroundColor: theme.heroFill,
           alignItems: 'center', justifyContent: 'center',
         }}
       >

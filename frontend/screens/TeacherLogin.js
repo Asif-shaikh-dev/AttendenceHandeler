@@ -4,7 +4,8 @@ import Toast from 'react-native-toast-message';
 import { useNavigation } from '@react-navigation/native';
 import api, { errorMessage } from '../config/api';
 import { setSession } from '../utils/session';
-import { Button, Field, LinkButton, Screen, Tabs, TopBar, Txt } from '../components/ui';
+import BrandPanel from '../components/BrandPanel';
+import { Button, Field, LinkButton, Screen, Tabs, TopBar } from '../components/ui';
 
 const ROLES = [
   { value: 'teacher', label: 'Teacher' }, { value: 'hod', label: 'HOD' }, { value: 'superadmin', label: 'Super admin' },
@@ -38,8 +39,7 @@ export default function TeacherLogin() {
   return (
     <Screen>
       <TopBar onBack={() => navigation.goBack()} />
-      <Txt kind="display" style={{ marginTop: 20 }}>Staff</Txt>
-      <Txt color="muted" style={{ marginBottom: 24 }}>Log in with your college email.</Txt>
+      <BrandPanel icon="school" title="Staff" text="Log in with your college email." />
       <View style={{ marginBottom: 24 }}><Tabs options={ROLES} value={role} onChange={setRole} /></View>
       <Field
         label="Email"

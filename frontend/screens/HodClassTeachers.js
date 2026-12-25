@@ -6,7 +6,7 @@ import { levelOf, yearLabel } from '../utils/classes';
 import { useTheme } from '../theme';
 import useLoad from '../hooks/useLoad';
 import useSave from '../hooks/useSave';
-import { Button, LoadError, Loading, Press, Screen, Section, Sheet, Txt } from '../components/ui';
+import { Button, Card, LoadError, Loading, Press, Screen, Section, Sheet, Txt } from '../components/ui';
 
 const load = async () => (await api.get('/admin/teachers')).data;
 
@@ -41,7 +41,7 @@ export default function HodClassTeachers() {
         <View style={{ marginTop: 20 }}><Loading rows={5} /></View>
       ) : level.years.map((year) => (
         <Section key={year} title={yearLabel({ department: data.department, year })}>
-          {level.divisions.map((division, i) => {
+          <Card>{level.divisions.map((division, i) => {
             const teacher = teacherOf({ year, division });
             return (
               <Press
@@ -57,7 +57,7 @@ export default function HodClassTeachers() {
                 <Ionicons name="chevron-forward" size={18} color={theme.muted} />
               </Press>
             );
-          })}
+          })}</Card>
         </Section>
       ))}
 

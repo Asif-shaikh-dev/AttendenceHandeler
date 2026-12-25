@@ -1,7 +1,7 @@
 const AttendLog = require("../models/AttendLog");
 const AttendSession = require("../models/AttendSession");
 const AttendTeacher = require("../models/AttendTeacher");
-const { getRoster, admissionSubjects, takesSubject, logIds } = require("./classList");
+const { getClassList, getRoster, admissionSubjects, takesSubject, logIds } = require("./classList");
 const { sameText } = require("../utils/classes");
 const { academicYearOf } = require("../utils/time");
 const { isLocked } = require("../utils/lock");
@@ -216,6 +216,63 @@ exports.lectureCounts = async (sessions) => {
       present: students.filter((x) => x.status === "P").length, total: students.length,
     };
   });
+};
+
+// One class over many lectures: every mark that was possible, and each student's own result.
+const classAttendance = async (sessions) => {
+  const { department, year, division } = sessions[0];
+  const [students, logs] = await Promise.all([
+    getClassList({ department, year, division }),
+    AttendLog.find({ sessionId: { $in: sessions.map((s) => String(s._id)) } }).select("sessionId studentId").lean(),
+  ]);
+  const marks = new Set(logs.map((l) => `${l.sessionId}|${l.studentId}`));
+  const results = students.map((student) => {
+    const mine = sessions.filter((s) => takesSubject(student.subjects, s.subject));
+    const ids = logIds(student);
+    const attended = mine.filter((s) => ids.some((id) => marks.has(`${s._id}|${id}`))).length;
+    return { attended, total: mine.length };
+  }).filter((r) => r.total > 0);
+  return {
+    year, division, lectures: sessions.length, students: results.length,
+    attended: results.reduce((n, r) => n + r.attended, 0),
+    possible: results.reduce((n, r) => n + r.total, 0),
+    below: results.filter((r) => summary(r.attended, r.total).isDefaulter).length,
+  };
+};
+
+// Attendance of whole departments, with a row for each class. Lectures still open are left out,
+// because students can still mark them.
+exports.departmentAttendance = async (departments, when) => {
+  const sessions = (await AttendSession.find({ department: { $in: departments }, openedAt: { $ne: null }, ...when })
+    .select("department year division subject isOpen closesAt").lean()).filter((s) => !isLive(s));
+  const classes = new Map(departments.map((d) => [d, new Map()]));
+  for (const s of sessions) {
+    const own = classes.get(s.department);
+    const key = `${s.year}|${s.division}`;
+    if (!own.has(key)) own.set(key, []);
+    own.get(key).push(s);
+  }
+  const sum = (rows, key) => rows.reduce((n, r) => n + r[key], 0);
+  const percentageOf = (rows) => {
+    const possible = sum(rows, "possible");
+    return possible ? summary(sum(rows, "attended"), possible).percentage : null; // null: nothing to count
+  };
+  return Promise.all(departments.map(async (department) => {
+    const rows = [];
+    // One class at a time, so a full year of marks is never in memory at once.
+    for (const list of classes.get(department).values()) rows.push(await classAttendance(list));
+    return {
+      department,
+      percentage: percentageOf(rows),
+      lectures: sum(rows, "lectures"), students: sum(rows, "students"), below: sum(rows, "below"),
+      classes: rows
+        .map((r) => ({
+          year: r.year, division: r.division, percentage: percentageOf([r]),
+          lectures: r.lectures, students: r.students, below: r.below,
+        }))
+        .sort((a, b) => Number(a.percentage ?? 101) - Number(b.percentage ?? 101)), // lowest first
+    };
+  }));
 };
 
 // Lectures between two days, or of a whole academic year when `academicYear` is given.

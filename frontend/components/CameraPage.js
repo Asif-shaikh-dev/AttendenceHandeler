@@ -6,7 +6,7 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import { StatusBar } from 'expo-status-bar';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
-import { RADIUS, useTheme } from '../theme';
+import { useTheme } from '../theme';
 import { Button, Empty, IconButton, Loading, Press, Screen, TopBar, Txt } from './ui';
 
 // A full page asking for something the phone has switched off.
@@ -45,6 +45,7 @@ export function Shutter({ onPress, disabled, busy }) {
 
 // `camera` comes from useCameraControls. `photo` replaces the live picture once it is taken.
 export default function CameraPage({ title, subtitle, camera, photo, onQr, onBack, hint, children }) {
+  const theme = useTheme();
   const insets = useSafeAreaInsets();
   const [permission, requestPermission] = useCameraPermissions();
   const faceMode = camera.facing === 'front';
@@ -74,7 +75,7 @@ export default function CameraPage({ title, subtitle, camera, photo, onQr, onBac
         </View>
       </View>
 
-      <View style={{ flex: 1, marginHorizontal: 12, borderRadius: RADIUS.large, overflow: 'hidden', backgroundColor: '#272A2D' }}>
+      <View style={{ flex: 1, marginHorizontal: 12, borderRadius: theme.radius.large, overflow: 'hidden', backgroundColor: '#272A2D' }}>
         {photo ? (
           <Animated.View entering={FadeIn.duration(200)} style={StyleSheet.absoluteFill}>
             <Image source={{ uri: photo.uri }} style={{ flex: 1 }} resizeMode="cover" accessibilityLabel="The photo you took" />

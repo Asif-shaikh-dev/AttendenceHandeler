@@ -6,8 +6,13 @@ import Toast from 'react-native-toast-message';
 import {
   useFonts, Figtree_400Regular, Figtree_500Medium, Figtree_600SemiBold, Figtree_700Bold,
 } from '@expo-google-fonts/figtree';
+import * as SplashScreen from 'expo-splash-screen';
+import Intro from './components/Intro';
 import AppNavigator from './navigation/AppNavigator';
 import { navigationRef } from './navigation/navigationRef';
+
+// The splash screen stays until the opening animation takes over from it.
+SplashScreen.preventAutoHideAsync().catch(() => {});
 
 export default function App() {
   const [loaded, failed] = useFonts({ Figtree_400Regular, Figtree_500Medium, Figtree_600SemiBold, Figtree_700Bold });
@@ -20,6 +25,7 @@ export default function App() {
           <AppNavigator />
         </NavigationContainer>
         <Toast topOffset={56} />
+        <Intro />
       </SafeAreaProvider>
     </GestureHandlerRootView>
   );

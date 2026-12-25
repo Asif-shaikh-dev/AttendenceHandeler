@@ -617,6 +617,55 @@ test("the super admin adds departments and renames HODs", async () => {
   assert.equal((await api("POST", "/admin/hods", boss, { name: "I", email: "i.t@mce.com", password: "hod-pass-1", department: "BSC_IT" })).status, 400);
 });
 
+test("the super admin sees the attendance of each department", async () => {
+  const { boss, hod } = await makeHod();
+  const get = async (query = "") => {
+    const { departments } = (await api("GET", `/admin/attendance${query}`, boss)).body;
+    return departments.find((d) => d.department === "BSC_CS");
+  };
+  for (const token of [hod, teacher, student]) assert.equal((await api("GET", "/admin/attendance", token)).status, 403);
+  assert.equal((await api("GET", "/admin/attendance")).status, 401);
+
+  const first = await start();
+  await mark(first.sessionId);
+  assert.deepEqual([(await get()).percentage, (await get()).lectures], [null, 0]); // still open
+  await stop(first.sessionId);
+
+  // Asha was the only one of three students who came.
+  const cs = await get();
+  assert.deepEqual([cs.percentage, cs.lectures, cs.students, cs.below], ["33.3", 1, 3, 2]);
+  assert.deepEqual(cs.classes, [{ year: "FY", division: "A", percentage: "33.3", lectures: 1, students: 3, below: 2 }]);
+
+  // A student who did not choose the subject is not counted, and roll-number marks are.
+  await Template.updateOne({ department: "BSC_CS", "students.rollNo": 6 }, { $set: { "students.$.subjects": ["Java"] } });
+  await Log.create({ studentId: "roll:1", sessionId: String(first.sessionId), attendanceMethod: "manual" });
+  assert.deepEqual([(await get()).percentage, (await get()).students, (await get()).below], ["100.0", 2, 0]);
+
+  // An older lecture counts for the year it was held in, not for the last days.
+  await Session.create({ ...DBMS, teacherId: "T001", date: "2001-07-01", academicYear: academicYearOf(), openedAt: new Date(0), closesAt: new Date(0) });
+  await Session.create({ ...DBMS, teacherId: "T001", date: "2001-07-01", academicYear: "2001-02", openedAt: new Date(0), closesAt: new Date(0) });
+  assert.deepEqual([(await get()).percentage, (await get()).lectures], ["50.0", 2]);
+  assert.deepEqual([(await get("?days=7")).percentage, (await get("?days=7")).lectures], ["100.0", 1]);
+
+  const { departments } = (await api("GET", "/admin/attendance", boss)).body;
+  assert.deepEqual(departments.find((d) => d.department === "BCOM"), { department: "BCOM", percentage: null, lectures: 0, students: 0, below: 0, classes: [] });
+});
+
+test("the super admin changes the look of the app for everyone", async () => {
+  const { boss, hod } = await makeHod();
+  const shown = async () => (await fetch(`${url}/api/departments`)).headers.get("x-app-look"); // no login needed
+  assert.equal(await shown(), "classic");
+  assert.equal((await api("POST", "/admin/look", hod, { look: "night" })).status, 403);
+  assert.equal((await api("POST", "/admin/look", teacher, { look: "night" })).status, 403);
+  assert.equal((await api("POST", "/admin/look", boss, { look: "sparkly" })).status, 400);
+  assert.equal((await api("POST", "/admin/look", boss, { look: { $ne: "" } })).status, 400);
+  assert.equal(await shown(), "classic");
+  assert.equal((await api("POST", "/admin/look", boss, { look: "night" })).status, 200);
+  assert.equal(await shown(), "night");
+  assert.equal((await mongoose.connection.collection("settings").findOne({ _id: "app" })).look, "night");
+  await api("POST", "/admin/look", boss, { look: "classic" });
+});
+
 test("the teacher dashboard sums up the year for each class", async () => {
   const s = await start();
   await mark(s.sessionId);

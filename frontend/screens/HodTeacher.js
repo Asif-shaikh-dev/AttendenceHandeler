@@ -7,7 +7,7 @@ import { Ionicons } from '@expo/vector-icons';
 import api from '../config/api';
 import { levelOf, yearLabel } from '../utils/classes';
 import { plural } from '../utils/format';
-import { RADIUS, useTheme } from '../theme';
+import { useTheme } from '../theme';
 import useLoad from '../hooks/useLoad';
 import useSave from '../hooks/useSave';
 import PasswordSheet from '../components/PasswordSheet';
@@ -100,7 +100,7 @@ export default function HodTeacher() {
           <Enter
             key={subject}
             order={g}
-            style={{ padding: 14, marginBottom: 10, borderRadius: RADIUS.medium, backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border }}
+            style={{ padding: 14, marginBottom: 10, borderRadius: theme.radius.medium, ...theme.card }}
           >
             <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
               <Txt kind="heading" style={{ flex: 1 }}>{subject}</Txt>

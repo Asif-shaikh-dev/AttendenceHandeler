@@ -2,7 +2,7 @@
 import React, { useRef, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { clock, shortDay } from '../utils/format';
-import { RADIUS, useTheme } from '../theme';
+import { useTheme } from '../theme';
 import { Empty, Txt } from './ui';
 
 const HEIGHT = 150;
@@ -29,7 +29,7 @@ export default function LectureChart({ lectures }) {
   );
 
   return (
-    <View style={{ backgroundColor: theme.surface, borderRadius: RADIUS.large, borderWidth: 1, borderColor: theme.border, padding: 18 }}>
+    <View style={{ ...theme.card, borderRadius: theme.radius.large, padding: 18 }}>
       <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between', gap: 12, marginBottom: 20 }}>
         <View style={{ flex: 1 }}>
           <Txt kind="title">{current.present} of {current.total} came</Txt>

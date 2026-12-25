@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 import { RefreshControl, View } from 'react-native';
 import api from '../config/api';
 import { attendanceAdvice } from '../utils/format';
-import { RADIUS, useTheme } from '../theme';
+import { useTheme } from '../theme';
 import useLoad from '../hooks/useLoad';
 import { AbsenceList, MonthBars, ReportTiles, SubjectList, WeekdayPattern } from '../components/AttendanceReport';
 import { Enter, LoadError, Loading, Meter, Screen, Section, Txt } from '../components/ui';
@@ -36,7 +36,7 @@ export default function StudentReport() {
         <Loading rows={4} height={100} />
       ) : (
         <>
-          <Enter style={{ backgroundColor: theme.hero, borderRadius: RADIUS.large, padding: 20, marginBottom: 14 }}>
+          <Enter style={{ backgroundColor: theme.hero, borderRadius: theme.radius.large, padding: 20, marginBottom: 14 }}>
             <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' }}>
               <Txt kind="display" color="onHero">{report.overall.totalClasses ? `${report.overall.percentage}%` : 'No data'}</Txt>
               <Txt kind="small" color="onHeroMuted" style={{ marginBottom: 8 }}>

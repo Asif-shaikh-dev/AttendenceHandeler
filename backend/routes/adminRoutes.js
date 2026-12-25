@@ -17,8 +17,10 @@ router.post("/hods/:id", superAdmin, admin.renameHod);
 router.post("/hods/:id/password", superAdmin, admin.setHodPassword);
 router.delete("/hods/:id", superAdmin, admin.removeHod);
 
+router.get("/attendance", superAdmin, admin.attendance);
 router.post("/departments", superAdmin, admin.addDepartment);
 router.delete("/departments/:code", superAdmin, admin.removeDepartment);
+router.post("/look", superAdmin, admin.setLook);
 
 router.get("/teachers", hod, admin.listTeachers);
 router.post("/teachers", hod, admin.addTeacher);

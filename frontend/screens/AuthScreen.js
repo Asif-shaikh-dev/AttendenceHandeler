@@ -5,7 +5,8 @@ import { useNavigation } from '@react-navigation/native';
 import api, { errorMessage } from '../config/api';
 import { setSession } from '../utils/session';
 import { DEPARTMENTS, LEVELS, departmentsOf, useDepartments } from '../utils/classes';
-import { Button, Choices, Enter, Field, LinkButton, Screen, Tabs, Txt } from '../components/ui';
+import BrandPanel from '../components/BrandPanel';
+import { Button, Choices, Enter, Field, LinkButton, Screen, Tabs } from '../components/ui';
 
 const EMPTY = { name: '', email: '', password: '', rollNo: '', department: '', year: '', division: '' };
 const asOptions = (values) => values.map((value) => ({ value, label: value }));
@@ -52,11 +53,10 @@ export default function AuthScreen() {
 
   return (
     <Screen>
-      <View style={{ alignItems: 'flex-end' }}>
+      <View style={{ alignItems: 'flex-end', marginBottom: 8 }}>
         <LinkButton title="Staff login" onPress={() => navigation.navigate('TeacherLogin')} disabled={loading} />
       </View>
-      <Txt kind="display" style={{ marginTop: 28 }}>Attendify</Txt>
-      <Txt color="muted" style={{ marginBottom: 26 }}>Mark your attendance and keep track of it.</Txt>
+      <BrandPanel text="Mark your attendance and keep track of it." />
 
       <View style={{ marginBottom: 24 }}>
         <Tabs

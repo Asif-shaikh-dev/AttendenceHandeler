@@ -2,6 +2,7 @@ import axios from 'axios';
 import Toast from 'react-native-toast-message';
 import { getSession } from '../utils/session';
 import { logout } from '../navigation/navigationRef';
+import { showLook } from '../theme/look';
 
 const baseURL = process.env.EXPO_PUBLIC_API_URL; // see .env.example
 console.log(baseURL,"this is base url")
@@ -15,7 +16,14 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-api.interceptors.response.use(undefined, (error) => {
+// Every answer from the server names the look the super admin chose.
+const readLook = (response) => showLook(response?.headers?.['x-app-look']);
+
+api.interceptors.response.use((response) => {
+  readLook(response);
+  return response;
+}, (error) => {
+  readLook(error.response);
   if (error.response?.status === 401 && getSession()) {
     logout();
     Toast.show({ type: 'error', text1: 'Please log in again' });

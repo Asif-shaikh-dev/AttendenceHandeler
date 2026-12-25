@@ -8,9 +8,9 @@ import api from '../config/api';
 import { getSession } from '../utils/session';
 import { yearLabel } from '../utils/classes';
 import { plural, shortDay } from '../utils/format';
-import { RADIUS, useTheme } from '../theme';
+import { useTheme } from '../theme';
 import useLoad from '../hooks/useLoad';
-import { Choices, Empty, Enter, Field, LoadError, Loading, Meter, Pill, Press, Screen, Section, Txt } from '../components/ui';
+import { Card, Choices, Empty, Enter, Field, LoadError, Loading, Meter, Pill, Press, Screen, Section, Txt } from '../components/ui';
 
 const load = async () => (await api.get('/teachers/dashboard')).data;
 const classLabel = (c) => `${yearLabel(c)} ${c.division}`;
@@ -19,7 +19,7 @@ function Stat({ icon, value, label, order }) {
   const theme = useTheme();
   return (
     <Enter order={order} style={{ width: '48%', flexGrow: 1 }}>
-      <View style={{ backgroundColor: theme.surface, borderRadius: RADIUS.medium, padding: 14, borderWidth: 1, borderColor: theme.border, minHeight: 96 }}>
+      <View style={{ ...theme.card, borderRadius: theme.radius.medium, padding: 14, minHeight: 96 }}>
         <Ionicons name={icon} size={20} color={theme.primary} />
         <Txt kind="title" style={{ marginTop: 4 }}>{value}</Txt>
         <Txt kind="small" color="muted">{label}</Txt>
@@ -88,8 +88,8 @@ export default function TeacherInsights() {
                 <Press
                   onPress={() => navigation.navigate('ClassHistory', { lectureClass: c })}
                   style={{
-                    padding: 14, marginBottom: 10, borderRadius: RADIUS.medium,
-                    backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border, gap: 4,
+                    padding: 14, marginBottom: 10, borderRadius: theme.radius.medium,
+                    ...theme.card, gap: 4,
                   }}
                 >
                   <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
@@ -128,7 +128,7 @@ export default function TeacherInsights() {
                 )}
                 <Field label="Filter by name or roll number" value={filter} onChangeText={setFilter} />
                 {!defaulters.length && <Txt color="muted">Nobody matches.</Txt>}
-                {defaulters.map((d, i) => (
+                {defaulters.length > 0 && <Card>{defaulters.map((d, i) => (
                   <Press
                     key={`${classLabel(d.lectureClass)}|${d.lectureClass.subject}|${d.rollNo}`}
                     onPress={() => openStudent(d)}
@@ -147,7 +147,7 @@ export default function TeacherInsights() {
                     <Txt kind="strong" color="absent">{d.percentage}%</Txt>
                     <Ionicons name="chevron-forward" size={18} color={theme.muted} />
                   </Press>
-                ))}
+                ))}</Card>}
               </>
             )}
           </Section>

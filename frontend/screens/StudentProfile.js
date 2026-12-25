@@ -6,10 +6,10 @@ import api from '../config/api';
 import { logout } from '../navigation/navigationRef';
 import { DEPARTMENTS, levelOf } from '../utils/classes';
 import { initials } from '../utils/format';
-import { RADIUS, useTheme } from '../theme';
+import { useTheme } from '../theme';
 import useLoad from '../hooks/useLoad';
 import useStudentRegistration from '../hooks/useStudentRegistration';
-import { Button, Enter, LoadError, Loading, Press, Screen, Section, Sheet, Txt } from '../components/ui';
+import { Button, Card, Enter, LoadError, Loading, Press, Screen, Section, Sheet, Txt } from '../components/ui';
 
 const load = async () => (await api.get('/students/me')).data;
 
@@ -40,7 +40,7 @@ export default function StudentProfile() {
 
   return (
     <Screen inTabs>
-      <Enter style={{ backgroundColor: theme.hero, borderRadius: RADIUS.large, padding: 22 }}>
+      <Enter style={{ backgroundColor: theme.hero, borderRadius: theme.radius.large, padding: 22 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
           <View
             style={{
@@ -67,7 +67,7 @@ export default function StudentProfile() {
 
       <Section title="Your subjects">
         {me.subjects.length ? (
-          <View>
+          <Card>
             {me.subjects.map((s, i) => (
               <Enter
                 key={s.name}
@@ -81,7 +81,7 @@ export default function StudentProfile() {
                 <Txt color="muted">{s.teacher}</Txt>
               </Enter>
             ))}
-          </View>
+          </Card>
         ) : null}
         {!me.subjectsFromAdmission && (
           <Txt kind="small" color="muted" style={{ marginTop: 6 }}>
@@ -98,7 +98,7 @@ export default function StudentProfile() {
           disabled={faceStatus !== 'missing'}
           style={{
             flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16,
-            borderRadius: RADIUS.medium, backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border,
+            borderRadius: theme.radius.medium, ...theme.card,
           }}
         >
           <Ionicons

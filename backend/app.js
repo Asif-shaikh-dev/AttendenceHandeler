@@ -7,6 +7,7 @@ app.disable("x-powered-by");
 if (process.env.TRUST_PROXY) app.set("trust proxy", Number(process.env.TRUST_PROXY));
 
 app.get("/", (req, res) => res.send("OK"));
+app.use("/api", require("./services/look").sendLook);
 app.use("/api", require("./services/departments").ensureDepartments);
 app.get("/api/departments", require("./controllers/adminController").listDepartments);
 app.use("/api/students", require("./routes/studentRoutes"));

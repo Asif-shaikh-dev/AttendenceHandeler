@@ -1,6 +1,7 @@
 // Every colour in the app comes from this file.
 //
-// TO CHANGE THE LOOK: edit the lines under "YOUR CHOICE". Nothing else needs to change.
+// The super admin picks one of the LOOKS at the bottom for the whole college.
+// TO ADD A LOOK: add it to LOOKS here and its name to backend/services/look.js.
 //
 //   lagoon    deep teal, calm               plum      rich purple, lively
 //   indigo    classic blue                  jade      fresh green
@@ -78,8 +79,36 @@ export const THEMES = {
   },
 };
 
-// ---------------- YOUR CHOICE ----------------
-export const STUDENT_THEME = THEMES.plum;
-export const TEACHER_THEME = THEMES.lagoon;
-export const ADMIN_THEME = THEMES.indigo; // HOD and super admin
-// ---------------------------------------------
+// How round the corners are.
+const CORNERS = {
+  round: { small: 10, medium: 16, large: 24 },
+  square: { small: 4, medium: 6, large: 10 },
+  pillow: { small: 16, medium: 22, large: 32 },
+};
+
+// A theme is a set of colours plus `radius` and `card`, the style of every box on a page.
+const make = (colors, corners, shadow) => ({
+  ...colors,
+  radius: CORNERS[corners],
+  card: {
+    backgroundColor: colors.surface, borderWidth: 1, borderColor: shadow ? 'transparent' : colors.border,
+    ...(shadow && { boxShadow: `0px 4px 16px ${colors.hero}1F` }),
+  },
+});
+
+const look = (name, text, [student, teacher, admin], corners, shadow) => ({
+  name, text, student: make(student, corners, shadow), teacher: make(teacher, corners, shadow), admin: make(admin, corners, shadow),
+});
+
+const { lagoon, plum, indigo, jade, ember, rosePine, latte, midnight } = THEMES;
+
+// `admin` is for HODs and the super admin.
+export const LOOKS = {
+  classic: look('Classic', 'A colour for each role', [plum, lagoon, indigo], 'round'),
+  crisp: look('Crisp', 'Blue, with square corners', [indigo, indigo, indigo], 'square'),
+  fresh: look('Fresh', 'Greens, with soft shadows', [jade, lagoon, jade], 'round', true),
+  warm: look('Warm', 'Orange on sand', [ember, ember, ember], 'round'),
+  soft: look('Soft', 'Pastels and very round corners', [latte, rosePine, latte], 'pillow', true),
+  night: look('Night', 'Dark, easy on the eyes', [midnight, midnight, midnight], 'round'),
+};
+export const DEFAULT_LOOK = 'classic';

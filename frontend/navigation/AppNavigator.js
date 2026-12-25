@@ -2,6 +2,7 @@ import React from 'react';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { Ionicons } from '@expo/vector-icons';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { FONT, forAdmin, forStudent, forTeacher, useTheme } from '../theme';
 import AuthScreen from '../screens/AuthScreen';
 import StudentHome from '../screens/StudentHome';
@@ -35,6 +36,7 @@ const tab = (icon) => ({
 // A set of pages with the bar at the bottom: { Name: [component, icon] }
 const makeTabs = (pages) => function Pages() {
   const theme = useTheme();
+  const { bottom } = useSafeAreaInsets();
   return (
     <Tab.Navigator
       screenOptions={{
@@ -43,8 +45,8 @@ const makeTabs = (pages) => function Pages() {
         sceneStyle: { backgroundColor: theme.bg },
         tabBarActiveTintColor: theme.primary,
         tabBarInactiveTintColor: theme.muted,
-        tabBarLabelStyle: { fontFamily: FONT.semibold, fontSize: 12 },
-        tabBarStyle: { backgroundColor: theme.surface, borderTopColor: theme.border },
+        tabBarLabelStyle: { fontFamily: FONT.semibold, fontSize: 12, lineHeight: 16 },
+        tabBarStyle: { backgroundColor: theme.surface, borderTopColor: theme.border, height: 60 + bottom, paddingTop: 4 },
       }}
     >
       {Object.entries(pages).map(([name, [component, icon]]) => (
@@ -80,6 +82,7 @@ const student = {
 };
 const teacher = {
   TeacherLogin: forTeacher(TeacherLogin),
+  RegisterTeacher: forTeacher(RegisterTeacher),
   Teacher: forTeacher(TeacherTabs),
   TeacherStudent: forTeacher(TeacherStudent),
   ClassAttendance: forTeacher(ClassAttendance),
@@ -98,7 +101,6 @@ export default function AppNavigator() {
       {Object.entries({ ...student, ...teacher, ...admin }).map(([name, component]) => (
         <Stack.Screen key={name} name={name} component={component} />
       ))}
-      <Stack.Screen name="RegisterTeacher" component={RegisterTeacher} />
     </Stack.Navigator>
   );
 }

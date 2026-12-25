@@ -1,26 +1,66 @@
-// The super admin's page: every department with its HOD. The super admin adds departments,
+// The super admin's page: every department with its attendance and its HOD. The super admin adds departments,
 // adds HODs, and can rename, give a new password to, or remove an HOD.
-import React, { useState } from 'react';
+// The look of the app for the whole college is chosen here too.
+import React, { useCallback, useState } from 'react';
 import { View } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import api from '../config/api';
-import { DEPARTMENTS, LEVELS, useDepartments } from '../utils/classes';
-import { RADIUS, useTheme } from '../theme';
+import { DEPARTMENTS, LEVELS, useDepartments, yearLabel } from '../utils/classes';
+import { plural } from '../utils/format';
+import { useTheme } from '../theme';
+import { useLook } from '../theme/look';
+import { LOOKS } from '../theme/themes';
 import useLoad from '../hooks/useLoad';
 import useSave from '../hooks/useSave';
 import LogoutButton from '../components/LogoutButton';
+import LookSheet, { LookPreview } from '../components/LookSheet';
 import PasswordSheet from '../components/PasswordSheet';
 import {
-  Button, Choices, Empty, Enter, Field, IconButton, LoadError, Loading, Pill, Press, Screen, Sheet, Txt,
+  Button, Choices, Empty, Enter, Field, IconButton, LoadError, Loading, Meter, Pill, Press, Screen, Sheet, Tabs, Txt,
 } from '../components/ui';
 
 const load = async () => (await api.get('/admin/hods')).data.hods;
+const PERIODS = [{ value: 'year', label: 'This year' }, { value: 30, label: '30 days' }, { value: 7, label: '7 days' }];
 const EMPTY_HOD = { name: '', email: '', password: '', department: '' };
 const EMPTY_DEPARTMENT = { name: '', level: 'senior' };
 
+const belowText = ({ below, students }) => (below
+  ? `${below} of ${plural(students, 'student')} below 75%`
+  : `All ${plural(students, 'student')} at 75% or more`);
+
+// Percentage, bar and how many students are below 75%, for a department or one class.
+function Attendance({ title, kind = 'strong', row }) {
+  return (
+    <View>
+      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+        <Txt kind="strong" style={{ flex: 1 }}>{title}</Txt>
+        <Txt kind={kind}>{row.percentage === null ? '--' : `${row.percentage}%`}</Txt>
+      </View>
+      {row.percentage === null ? (
+        <Txt kind="small" color="muted">{plural(row.lectures, 'lecture')}, but no students on the class list</Txt>
+      ) : (
+        <>
+          <Meter percentage={row.percentage} height={6} />
+          <Txt kind="small" color="muted">{belowText(row)}, {plural(row.lectures, 'lecture')}</Txt>
+        </>
+      )}
+    </View>
+  );
+}
+
 export default function SuperAdminHome() {
   const theme = useTheme();
+  const look = useLook();
+  const [choosingLook, setChoosingLook] = useState(false);
   const { data: hods, error, reload } = useLoad(load);
+  const [period, setPeriod] = useState('year');
+  const loadAttendance = useCallback(async () => {
+    const { departments } = (await api.get('/admin/attendance', { params: period === 'year' ? {} : { days: period } })).data;
+    return { period, rows: Object.fromEntries(departments.map((d) => [d.department, d])) };
+  }, [period]);
+  const attendance = useLoad(loadAttendance);
+  const shown = attendance.data?.period === period ? attendance.data.rows : null; // not the previous period's numbers
+  const [classesOf, setClassesOf] = useState(null); // department code
   const [, reloadDepartments] = useDepartments();
   const [save, saving] = useSave();
   const [hodForm, setHodForm] = useState(null); // null when closed
@@ -80,10 +120,35 @@ export default function SuperAdminHome() {
       <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 20 }}>
         <View style={{ flex: 1 }}>
           <Txt kind="title">Super admin</Txt>
-          <Txt color="muted">Departments and their HODs</Txt>
+          <Txt color="muted">Attendance and HODs of each department</Txt>
         </View>
         <LogoutButton />
       </View>
+
+      <Press
+        onPress={() => setChoosingLook(true)}
+        accessibilityLabel={`Look of the app, ${LOOKS[look].name}. Change`}
+        style={{
+          flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, marginBottom: 24,
+          borderRadius: theme.radius.large, backgroundColor: theme.hero,
+        }}
+      >
+        <LookPreview name={look} size={0.9} />
+        <View style={{ flex: 1 }}>
+          <Txt kind="small" color="onHeroMuted">Look of the app</Txt>
+          <Txt kind="heading" color="onHero">{LOOKS[look].name}</Txt>
+          <Txt kind="small" color="onHeroMuted">Tap to change it for everyone</Txt>
+        </View>
+        <Ionicons name="color-palette" size={24} color={theme.heroFill} />
+      </Press>
+      <LookSheet open={choosingLook} onClose={() => setChoosingLook(false)} />
+
+      <Txt kind="heading" accessibilityRole="header" style={{ marginBottom: 12 }}>Departments</Txt>
+      <Tabs options={PERIODS} value={period} onChange={setPeriod} />
+      <View style={{ height: 14 }} />
+      {attendance.error && !shown ? (
+        <View style={{ marginBottom: 14 }}><LoadError message={attendance.error} onRetry={() => attendance.reload()} /></View>
+      ) : null}
 
       {error && !hods ? (
         <LoadError message={error} onRetry={() => reload()} />
@@ -97,8 +162,8 @@ export default function SuperAdminHome() {
             key={code}
             order={i}
             style={{
-              marginBottom: 12, padding: 16, borderRadius: RADIUS.medium,
-              backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border,
+              marginBottom: 12, padding: 16, borderRadius: theme.radius.medium,
+              ...theme.card,
             }}
           >
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
@@ -110,7 +175,24 @@ export default function SuperAdminHome() {
                 <IconButton icon="trash-outline" label={`Remove ${nameOf(code)}`} onPress={() => setRemoving(code)} />
               )}
             </View>
-            <Txt kind="small" color="muted" style={{ marginTop: 12, marginBottom: 4 }}>HOD</Txt>
+            {shown?.[code]?.lectures ? (
+              <Press
+                onPress={() => setClassesOf(code)}
+                accessibilityLabel={`Attendance of ${nameOf(code)}, ${shown[code].percentage ?? 'no'} percent. Show each class`}
+                style={{ marginTop: 12 }}
+              >
+                <Attendance title="Attendance" kind="title" row={shown[code]} />
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 6 }}>
+                  <Txt kind="small" color="primary">See each class</Txt>
+                  <Ionicons name="chevron-forward" size={14} color={theme.primary} />
+                </View>
+              </Press>
+            ) : (
+              <Txt kind="small" color="muted" style={{ marginTop: 12 }}>
+                {shown ? 'No lectures in this period' : attendance.error ? 'Attendance could not be loaded' : 'Loading attendance...'}
+              </Txt>
+            )}
+            <Txt kind="small" color="muted" style={{ marginTop: 14, marginBottom: 4 }}>HOD</Txt>
             {list.length ? list.map((hod) => (
               <Press
                 key={hod._id}
@@ -135,6 +217,20 @@ export default function SuperAdminHome() {
         );
       })}
       {hods && !codes.length && <Empty icon="business-outline" title="No departments" text="Add a department first." />}
+
+      <Sheet
+        open={Boolean(classesOf)}
+        title={classesOf ? nameOf(classesOf) : ''}
+        text={`Attendance of each class, lowest first. ${PERIODS.find((p) => p.value === period).label}.`}
+        onClose={() => setClassesOf(null)}
+      >
+        {(shown?.[classesOf]?.classes || []).map((row) => (
+          <View key={`${row.year} ${row.division}`} style={{ paddingVertical: 8 }}>
+            <Attendance title={`${yearLabel({ department: classesOf, year: row.year })}, Division ${row.division}`} row={row} />
+          </View>
+        ))}
+        <Button title="Close" kind="plain" onPress={() => setClassesOf(null)} />
+      </Sheet>
 
       <Sheet open={Boolean(departmentForm)} title="Add a department" onClose={() => setDepartmentForm(null)}>
         {departmentForm && (

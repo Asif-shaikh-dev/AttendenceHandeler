@@ -6,7 +6,7 @@ import api from '../config/api';
 import { useTheme } from '../theme';
 import useLoad from '../hooks/useLoad';
 import useSave from '../hooks/useSave';
-import { Button, Empty, Enter, Field, IconButton, LoadError, Loading, Press, Screen, Sheet, Tabs, Txt } from '../components/ui';
+import { Button, Card, Empty, Enter, Field, IconButton, LoadError, Loading, Press, Screen, Sheet, Tabs, Txt } from '../components/ui';
 
 const load = async () => (await api.get('/admin/teachers')).data;
 const EMPTY = { name: '', email: '', password: '' };
@@ -52,7 +52,7 @@ export default function HodTeachers() {
           <Empty icon="person-add-outline" title="No teachers yet" text="Add a teacher, then choose the subjects and classes they teach.">
             <Button title="Add a teacher" icon="add" onPress={() => setForm(EMPTY)} />
           </Empty>
-        ) : shown.map((t, i) => (
+        ) : <Card>{shown.map((t, i) => (
           <Enter key={t.id} order={i}>
             <Press
               onPress={() => navigation.navigate('HodTeacher', { id: t.id })}
@@ -74,7 +74,7 @@ export default function HodTeachers() {
               <Ionicons name="chevron-forward" size={18} color={theme.muted} />
             </Press>
           </Enter>
-        ))}
+        ))}</Card>}
       </View>
 
       <Sheet open={Boolean(form)} title="Add a teacher" text="Give them the email and password you enter here. You choose their classes next." onClose={() => setForm(null)}>

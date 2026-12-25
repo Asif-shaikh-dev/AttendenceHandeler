@@ -1,10 +1,10 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { View } from 'react-native';
 import Animated, { FadeInLeft, FadeInRight } from 'react-native-reanimated';
-import { Directions, Gesture, GestureDetector } from 'react-native-gesture-handler';
+import { Directions, GestureDetector, useCompetingGestures, useFlingGesture } from 'react-native-gesture-handler';
 import api from '../config/api';
 import { clock, dayKey, dayTitle, monthGrid, monthKey, monthTitle, plural, shiftMonth } from '../utils/format';
-import { RADIUS, useTheme } from '../theme';
+import { useTheme } from '../theme';
 import useLoad from '../hooks/useLoad';
 import { Enter, IconButton, LoadError, Loading, Pill, Press, Screen, Txt } from '../components/ui';
 
@@ -134,9 +134,9 @@ export default function StudentCalendar() {
     setMonth(next);
     setSelected(next === thisMonth ? today : null);
   };
-  const swipe = Gesture.Race(
-    Gesture.Fling().direction(Directions.RIGHT).runOnJS(true).onStart(() => go(-1)),
-    Gesture.Fling().direction(Directions.LEFT).runOnJS(true).onStart(() => go(1)),
+  const swipe = useCompetingGestures(
+    useFlingGesture({ direction: Directions.RIGHT, runOnJS: true, onActivate: () => go(-1) }),
+    useFlingGesture({ direction: Directions.LEFT, runOnJS: true, onActivate: () => go(1) }),
   );
   const Slide = direction.current > 0 ? FadeInRight : FadeInLeft;
 
@@ -179,7 +179,7 @@ export default function StudentCalendar() {
       </GestureDetector>
       <Legend />
 
-      <View style={{ marginTop: 22, padding: 18, borderRadius: RADIUS.large, backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border }}>
+      <View style={{ marginTop: 22, padding: 18, borderRadius: theme.radius.large, ...theme.card }}>
         {error ? (
           <LoadError message={error} onRetry={() => reload()} />
         ) : !shown ? (

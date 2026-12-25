@@ -2,15 +2,14 @@ import React, { useEffect, useState } from 'react';
 import { RefreshControl, View } from 'react-native';
 import { useNavigation } from '@react-navigation/native';
 import { Ionicons } from '@expo/vector-icons';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import api from '../config/api';
 import { getSession } from '../utils/session';
 import { attendanceAdvice, clock, countdown, shortDay } from '../utils/format';
-import { RADIUS, useTheme } from '../theme';
+import { useTheme } from '../theme';
 import useLoad from '../hooks/useLoad';
 import useStudentRegistration from '../hooks/useStudentRegistration';
-import LanyardCard from '../components/LanyardCard';
-import { Button, Empty, Enter, LinkButton, LoadError, Loading, Meter, Press, Screen, Section, Txt } from '../components/ui';
+import IdCard from '../components/IdCard';
+import { Button, Card, Empty, Enter, LinkButton, LoadError, Loading, Meter, Press, Screen, Section, Txt } from '../components/ui';
 
 const CHECK_EVERY = 20000;
 
@@ -23,7 +22,7 @@ const loadReport = async () => (await api.get('/students/me/report')).data;
 function OpenLecture({ lecture, now, onPress }) {
   const theme = useTheme();
   return (
-    <View style={{ backgroundColor: theme.primarySoft, borderRadius: RADIUS.large, padding: 18, gap: 14 }}>
+    <View style={{ backgroundColor: theme.primarySoft, borderRadius: theme.radius.large, padding: 18, gap: 14 }}>
       <View style={{ flexDirection: 'row', gap: 12 }}>
         <View style={{ flex: 1 }}>
           <Txt kind="title" color="onPrimarySoft">{lecture.subject}</Txt>
@@ -45,7 +44,7 @@ function Overall({ stats }) {
   const theme = useTheme();
   const { overall } = stats;
   return (
-    <View style={{ backgroundColor: theme.hero, borderRadius: RADIUS.large, padding: 22 }}>
+    <View style={{ backgroundColor: theme.hero, borderRadius: theme.radius.large, padding: 22 }}>
       <View style={{ flexDirection: 'row', alignItems: 'flex-end', justifyContent: 'space-between' }}>
         <Txt kind="display" color="onHero">{overall.totalClasses ? `${overall.percentage}%` : 'No data'}</Txt>
         <Txt kind="small" color="onHeroMuted" style={{ marginBottom: 8 }}>
@@ -66,14 +65,12 @@ export default function StudentHome() {
   const student = getSession()?.user || {};
   const open = useLoad(loadOpen, CHECK_EVERY);
   const stats = useLoad(loadReport, CHECK_EVERY * 3);
-  const insets = useSafeAreaInsets();
   const faceStatus = useStudentRegistration();
   const [now, setNow] = useState(Date.now());
   const [pulled, setPulled] = useState(false);
 
   const lectures = (open.data || []).filter((l) => l.endsAt > now);
   const ticking = lectures.length > 0;
-  const cardOnTop = !ticking && faceStatus !== 'missing'; // the lanyard then hangs from the top of the screen
   useEffect(() => {
     setNow(Date.now());
     if (!ticking) return undefined;
@@ -92,12 +89,11 @@ export default function StudentHome() {
       inTabs
       refreshControl={<RefreshControl refreshing={pulled} onRefresh={refresh} tintColor={theme.primary} colors={[theme.primary]} />}
     >
+      <Txt kind="title">Hi, {student.name?.split(' ')[0]}</Txt>
       {lectures.length > 0 && (
-        <>
-          <Txt kind="title">Hi, {student.name?.split(' ')[0]}</Txt>
-          <Txt color="muted" style={{ marginBottom: 16 }}>A lecture is open. Mark your attendance before the time runs out.</Txt>
-        </>
+        <Txt color="muted">A lecture is open. Mark your attendance before the time runs out.</Txt>
       )}
+      <View style={{ height: 16 }} />
 
       {faceStatus === 'missing' && (
         <Enter style={{ marginBottom: 14 }}>
@@ -105,7 +101,7 @@ export default function StudentHome() {
             onPress={() => navigation.navigate('Face')}
             style={{
               flexDirection: 'row', alignItems: 'center', gap: 12, padding: 16,
-              borderRadius: RADIUS.medium, backgroundColor: theme.partialSoft,
+              borderRadius: theme.radius.medium, backgroundColor: theme.partialSoft,
             }}
           >
             <Ionicons name="happy-outline" size={26} color={theme.partial} />
@@ -134,10 +130,8 @@ export default function StudentHome() {
         </View>
       )}
 
-      <View style={{ marginTop: cardOnTop ? 0 : 24 }}>
-        <LanyardCard student={student} report={stats.data} fromTop={cardOnTop ? insets.top + 12 : 24} />
-        <Txt kind="small" color="muted" center style={{ marginBottom: 18 }}>Tap the card to turn it over. Drag it to swing.</Txt>
-      </View>
+      <IdCard student={student} report={stats.data} />
+      <Txt kind="small" color="muted" center style={{ marginBottom: 18 }}>Tap the card to turn it over. Drag it to bounce.</Txt>
 
       {open.loading && !open.data ? (
         <Loading rows={1} height={90} />
@@ -159,9 +153,13 @@ export default function StudentHome() {
         ) : stats.data && (
           <>
             <Enter order={1}><Overall stats={stats.data} /></Enter>
-            <View style={{ marginTop: 10 }}>
+            {stats.data.subjects.length > 0 && <Card style={{ marginTop: 12 }}>
               {stats.data.subjects.map((s, i) => (
-                <Enter key={s.subject} order={i + 2} style={{ paddingVertical: 14 }}>
+                <Enter
+                  key={s.subject}
+                  order={i + 2}
+                  style={{ paddingVertical: 14, borderTopWidth: i ? 1 : 0, borderTopColor: theme.border }}
+                >
                   <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 12, marginBottom: 4 }}>
                     <Txt kind="strong" style={{ flex: 1 }}>{s.subject}</Txt>
                     <Txt kind="strong" color={s.isDefaulter ? 'absent' : 'text'}>{s.percentage}%</Txt>
@@ -172,7 +170,7 @@ export default function StudentHome() {
                   </Txt>
                 </Enter>
               ))}
-            </View>
+            </Card>}
           </>
         )}
       </Section>
@@ -184,7 +182,7 @@ export default function StudentHome() {
         >
           {!stats.data.absences.length ? (
             <Txt color="muted">You have not missed a lecture this year.</Txt>
-          ) : stats.data.absences.slice(0, 4).map((a, i) => (
+          ) : <Card>{stats.data.absences.slice(0, 4).map((a, i) => (
             <Enter
               key={a.sessionId}
               order={i}
@@ -199,7 +197,7 @@ export default function StudentHome() {
                 <Txt kind="small" color="muted">{shortDay(a.date)}, {clock(a.openedAt)}{a.teacherName ? `, ${a.teacherName}` : ''}</Txt>
               </View>
             </Enter>
-          ))}
+          ))}</Card>}
           {stats.data.absentCount > 4 && (
             <Button
               title={`See all ${stats.data.absentCount} absences`}

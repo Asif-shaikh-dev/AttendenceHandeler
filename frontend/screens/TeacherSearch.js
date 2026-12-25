@@ -6,7 +6,7 @@ import { Ionicons } from '@expo/vector-icons';
 import api, { errorMessage } from '../config/api';
 import { yearLabel } from '../utils/classes';
 import { plural } from '../utils/format';
-import { RADIUS, useTheme } from '../theme';
+import { useTheme } from '../theme';
 import { Choices, Empty, Enter, Field, LinkButton, Loading, Pill, Press, Screen, Section, Tabs, Txt } from '../components/ui';
 
 const WAIT_MS = 350;
@@ -32,12 +32,12 @@ function Result({ student, order, onPress }) {
         onPress={onPress}
         style={{
           flexDirection: 'row', alignItems: 'center', gap: 14, padding: 14, marginBottom: 10,
-          borderRadius: RADIUS.medium, backgroundColor: theme.surface, borderWidth: 1, borderColor: theme.border,
+          borderRadius: theme.radius.medium, ...theme.card,
         }}
       >
         <View
           style={{
-            width: 52, height: 52, borderRadius: RADIUS.small, alignItems: 'center', justifyContent: 'center',
+            width: 52, height: 52, borderRadius: theme.radius.small, alignItems: 'center', justifyContent: 'center',
             backgroundColor: theme.primarySoft,
           }}
         >

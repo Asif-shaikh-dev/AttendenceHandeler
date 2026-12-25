@@ -7,12 +7,13 @@ const Department = require("../models/Department");
 const AttendStudent = require("../models/AttendStudent");
 const Template = require("../models/TeacherStudentTemplate");
 const { refreshDepartments } = require("../services/departments");
-const { lectureCounts } = require("../services/attendance");
+const { LOOKS, saveLook } = require("../services/look");
+const { departmentAttendance, lectureCounts } = require("../services/attendance");
 const { signToken } = require("../middleware/auth");
 const {
   LEVELS, allDepartments, departmentOf, parseClassKey, parseDepartment, sameClass, sameText,
 } = require("../utils/classes");
-const { dayOf } = require("../utils/time");
+const { academicYearOf, dayOf } = require("../utils/time");
 const HttpError = require("../utils/httpError");
 const v = require("../utils/validate");
 
@@ -59,6 +60,16 @@ const findHod = async (req) => {
 exports.listHods = async (req, res) => {
   await currentAdmin(req);
   res.json({ hods: await AttendAdmin.find({ role: "hod" }).sort({ department: 1, name: 1 }).lean() });
+};
+
+// Attendance of every department, for the last days or (without `days`) this academic year.
+exports.attendance = async (req, res) => {
+  await currentAdmin(req);
+  const days = Number(req.query.days);
+  const when = [7, 30].includes(days)
+    ? { date: { $gte: dayOf(new Date(Date.now() - days * 24 * 60 * 60 * 1000)) } }
+    : { academicYear: academicYearOf() };
+  res.json({ departments: await departmentAttendance(allDepartments().map((d) => d.code), when) });
 };
 
 exports.addHod = async (req, res) => {
@@ -132,6 +143,16 @@ exports.removeDepartment = async (req, res) => {
   await department.deleteOne();
   await refreshDepartments();
   res.json({ message: "Department removed" });
+};
+
+// ---- Super admin: the look of the app ----
+
+exports.setLook = async (req, res) => {
+  await currentAdmin(req);
+  if (!LOOKS.includes(req.body.look)) throw new HttpError(400, "Choose a look from the list");
+  await saveLook(req.body.look);
+  res.set("X-App-Look", req.body.look);
+  res.json({ message: "The app has a new look for everyone" });
 };
 
 // ---- HOD: teachers of the department ----

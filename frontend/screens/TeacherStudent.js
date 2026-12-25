@@ -5,7 +5,7 @@ import { useNavigation, useRoute } from '@react-navigation/native';
 import api from '../config/api';
 import { yearLabel } from '../utils/classes';
 import { initials, plural } from '../utils/format';
-import { RADIUS, useTheme } from '../theme';
+import { useTheme } from '../theme';
 import useLoad from '../hooks/useLoad';
 import { AbsenceList, MonthBars, ReportTiles, SubjectList, WeekdayPattern } from '../components/AttendanceReport';
 import { Enter, LoadError, Loading, Meter, Pill, Screen, Section, Tabs, TopBar, Txt } from '../components/ui';
@@ -32,7 +32,7 @@ export default function TeacherStudent() {
     <Screen>
       <TopBar onBack={() => navigation.goBack()} />
 
-      <Enter style={{ backgroundColor: theme.hero, borderRadius: RADIUS.large, padding: 20 }}>
+      <Enter style={{ backgroundColor: theme.hero, borderRadius: theme.radius.large, padding: 20 }}>
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14 }}>
           <View style={{ width: 58, height: 58, borderRadius: 29, backgroundColor: theme.heroFill, alignItems: 'center', justifyContent: 'center' }}>
             <Txt kind="heading" color="hero">{initials(student.name)}</Txt>

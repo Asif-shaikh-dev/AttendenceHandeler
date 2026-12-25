@@ -8,7 +8,7 @@ import api, { errorMessage } from '../config/api';
 import { getLocation } from '../utils/location';
 import { classParams, yearLabel } from '../utils/classes';
 import { clock, countdown, plural } from '../utils/format';
-import { RADIUS, useTheme } from '../theme';
+import { useTheme } from '../theme';
 import useLoad from '../hooks/useLoad';
 import ClassStamp from '../components/ClassStamp';
 import { Button, Empty, Enter, IconButton, LinkButton, LoadError, Loading, Pill, Press, Screen, Section, Sheet, Tabs, TopBar, Txt } from '../components/ui';
@@ -48,8 +48,8 @@ function LiveCode({ session, endsAt, onEnd }) {
   }, [sessionId, onEnd]);
 
   return (
-    <Enter style={{ alignItems: 'center', backgroundColor: theme.surface, borderRadius: RADIUS.large, borderWidth: 1, borderColor: theme.border, padding: 20, gap: 12 }}>
-      <View style={{ width: 248, height: 248, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF', borderRadius: RADIUS.small }}>
+    <Enter style={{ alignItems: 'center', ...theme.card, borderRadius: theme.radius.large, padding: 20, gap: 12 }}>
+      <View style={{ width: 248, height: 248, alignItems: 'center', justifyContent: 'center', backgroundColor: '#FFFFFF', borderRadius: theme.radius.small }}>
         {code ? <QRCode value={code} size={224} /> : <ActivityIndicator color={theme.primary} />}
       </View>
       <Txt kind="display" accessibilityLabel={`${countdown(left)} left`} style={{ fontVariant: ['tabular-nums'] }}>{countdown(left)}</Txt>
@@ -329,7 +329,7 @@ export default function ClassAttendance() {
       >
         <View style={{ flexDirection: 'row', gap: 10 }}>
           {[['Present', present.length, 'present'], ['Absent', absent.length, 'absent']].map(([label, count, tone]) => (
-            <View key={label} style={{ flex: 1, padding: 14, borderRadius: RADIUS.medium, backgroundColor: theme[`${tone}Soft`] }}>
+            <View key={label} style={{ flex: 1, padding: 14, borderRadius: theme.radius.medium, backgroundColor: theme[`${tone}Soft`] }}>
               <Txt kind="display" color={tone}>{count}</Txt>
               <Txt kind="small" color={tone}>{label}</Txt>
             </View>

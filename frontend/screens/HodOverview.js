@@ -4,7 +4,7 @@ import api from '../config/api';
 import { getSession } from '../utils/session';
 import { DEPARTMENTS, yearLabel } from '../utils/classes';
 import { plural } from '../utils/format';
-import { RADIUS, useTheme } from '../theme';
+import { useTheme } from '../theme';
 import useLoad from '../hooks/useLoad';
 import LectureChart from '../components/LectureChart';
 import LogoutButton from '../components/LogoutButton';
@@ -75,7 +75,7 @@ export default function HodOverview() {
           </View>
           {!current ? <Empty icon="bar-chart-outline" title="No lectures for this class" /> : (
             <>
-              <View style={{ backgroundColor: theme.hero, borderRadius: RADIUS.large, padding: 22 }}>
+              <View style={{ backgroundColor: theme.hero, borderRadius: theme.radius.large, padding: 22 }}>
                 <Txt kind="display" color="onHero">{percent(lectures)}%</Txt>
                 <Txt color="onHeroMuted">average attendance over {plural(lectures.length, 'lecture')}</Txt>
               </View>
@@ -93,7 +93,7 @@ export default function HodOverview() {
                     onPress={() => setPickedSubject(s.key)}
                     accessibilityState={{ selected: s.key === current.key }}
                     style={{
-                      paddingVertical: 12, paddingHorizontal: 12, marginHorizontal: -12, borderRadius: RADIUS.medium,
+                      paddingVertical: 12, paddingHorizontal: 12, marginHorizontal: -12, borderRadius: theme.radius.medium,
                       backgroundColor: s.key === current.key ? theme.primarySoft : 'transparent',
                     }}
                   >
